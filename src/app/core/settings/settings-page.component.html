@@ -1,0 +1,62 @@
+<p-toast />
+
+<div class="page">
+  <header class="tool-header">
+    <h1>Settings</h1>
+    <p>App-wide settings, saved to disk.</p>
+  </header>
+
+  <p-panel header="HTTP Proxy">
+    <div class="field field-inline">
+      <p-toggleswitch
+        inputId="proxy-enabled"
+        [ngModel]="enabled()"
+        (ngModelChange)="enabled.set($event)"
+      />
+      <label for="proxy-enabled">Enabled</label>
+    </div>
+
+    <div class="field">
+      <label for="proxy-url">Proxy URL</label>
+      <input
+        id="proxy-url"
+        type="text"
+        pInputText
+        class="mono url-input"
+        [placeholder]="defaultProxyUrl"
+        [ngModel]="url()"
+        (ngModelChange)="url.set($event)"
+        [attr.aria-invalid]="urlError() !== null"
+        spellcheck="false"
+        autocomplete="off"
+      />
+      @if (urlError(); as err) {
+        <small class="field-error" data-testid="proxy-url-error">{{ err }}</small>
+      }
+      <small class="field-hint">
+        All HTTP tools route traffic through this proxy. While enabled, invalid TLS certificates are
+        accepted (needed for Burp/ZAP interception).
+      </small>
+    </div>
+
+    <div class="actions">
+      <p-button
+        label="Save"
+        icon="pi pi-save"
+        [disabled]="!canSave()"
+        [loading]="saving()"
+        (onClick)="save()"
+        data-testid="save-button"
+      />
+      <p-button
+        label="Reset"
+        icon="pi pi-undo"
+        severity="secondary"
+        [outlined]="true"
+        [disabled]="!dirty() || saving()"
+        (onClick)="reset()"
+        data-testid="reset-button"
+      />
+    </div>
+  </p-panel>
+</div>

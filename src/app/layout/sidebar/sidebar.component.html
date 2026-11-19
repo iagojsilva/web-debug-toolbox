@@ -1,0 +1,50 @@
+<nav class="sidebar">
+  <div class="brand">
+    <i class="pi pi-wrench"></i>
+    <span>Web Debug Toolbox</span>
+  </div>
+
+  <div class="search">
+    <p-iconfield>
+      <p-inputicon class="pi pi-search" />
+      <input
+        type="text"
+        pInputText
+        placeholder="Search tools"
+        class="search-input"
+        [ngModel]="query()"
+        (ngModelChange)="query.set($event)"
+        aria-label="Search tools"
+        data-testid="tool-search"
+      />
+    </p-iconfield>
+  </div>
+
+  <ul class="tool-list">
+    @for (tool of filtered(); track tool.id) {
+      <li>
+        <a
+          class="nav-item"
+          [routerLink]="['/tools', tool.id]"
+          routerLinkActive="active"
+          [pTooltip]="tool.description"
+          tooltipPosition="right"
+          [showDelay]="400"
+          data-testid="tool-link"
+        >
+          <i [class]="tool.icon"></i>
+          <span>{{ tool.name }}</span>
+        </a>
+      </li>
+    } @empty {
+      <li class="empty">No tools match</li>
+    }
+  </ul>
+
+  <div class="bottom">
+    <a class="nav-item" routerLink="/settings" routerLinkActive="active">
+      <i class="pi pi-cog"></i>
+      <span>Settings</span>
+    </a>
+  </div>
+</nav>

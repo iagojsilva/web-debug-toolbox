@@ -1,0 +1,44 @@
+pub mod app_core;
+pub mod error;
+pub mod tools;
+
+use tauri::Manager;
+
+use crate::app_core::settings::{load_from, SettingsState, SETTINGS_FILE};
+use crate::tools::request_repeater::RepeaterState;
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let result = tauri::Builder::default()
+        .setup(|app| {
+            let dir = match app.path().app_config_dir() {
+                Ok(dir) => dir,
+                Err(e) => {
+                    let fallback = std::env::temp_dir().join("web-debug-toolbox");
+                    eprintln!(
+                        "warning: could not resolve the app config dir ({e}); using {}",
+                        fallback.display()
+                    );
+                    fallback
+                }
+            };
+            let path = dir.join(SETTINGS_FILE);
+            let settings = load_from(&path);
+            app.manage(SettingsState::new(settings, path));
+            Ok(())
+        })
+        .manage(RepeaterState::default())
+        .invoke_handler(tauri::generate_handler![
+            app_core::settings::settings_get,
+            app_core::settings::settings_set,
+            tools::request_repeater::repeater_run,
+            tools::request_repeater::repeater_cancel,
+            // @commands-end
+        ])
+        .run(tauri::generate_context!());
+
+    if let Err(e) = result {
+        eprintln!("error while running the Tauri application: {e}");
+        std::process::exit(1);
+    }
+}

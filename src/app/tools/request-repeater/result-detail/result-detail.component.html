@@ -1,0 +1,111 @@
+@if (result(); as r) {
+  <div class="detail">
+    @if (r.error) {
+      <p-message severity="error" styleClass="detail-error">{{ r.error }}</p-message>
+    }
+
+    <p-tabs value="request" class="tabs">
+      <p-tablist>
+        <p-tab value="request">Request</p-tab>
+        <p-tab value="response">Response headers</p-tab>
+        <p-tab value="body">Body</p-tab>
+      </p-tablist>
+
+      <p-tabpanels>
+        <p-tabpanel value="request">
+          <div class="mono request-line">GET {{ r.url }}</div>
+          @if (showFinalUrl()) {
+            <div class="final-url">
+              <span class="label">Final URL</span>
+              <span class="mono">{{ r.finalUrl }}</span>
+            </div>
+          }
+          <h4>Request headers</h4>
+          <table class="kv-table">
+            <tbody>
+              @for (h of r.requestHeaders; track $index) {
+                <tr>
+                  <th class="mono">{{ h.name }}</th>
+                  <td class="mono">{{ h.value }}</td>
+                </tr>
+              } @empty {
+                <tr>
+                  <td class="muted" colspan="2">No headers</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </p-tabpanel>
+
+        <p-tabpanel value="response">
+          @if (r.status !== null) {
+            <div class="status-line mono">HTTP {{ r.status }}</div>
+          }
+          <table class="kv-table">
+            <tbody>
+              @for (h of r.responseHeaders; track $index) {
+                <tr>
+                  <th class="mono">{{ h.name }}</th>
+                  <td class="mono">{{ h.value }}</td>
+                </tr>
+              } @empty {
+                <tr>
+                  <td class="muted" colspan="2">No response headers</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </p-tabpanel>
+
+        <p-tabpanel value="body">
+          @if (r.isBinary) {
+            <p-message severity="secondary">
+              Binary content ({{ r.sizeBytes ?? 0 }} bytes) — not displayed
+            </p-message>
+          } @else if (r.body === null) {
+            <p class="muted">No body</p>
+          } @else {
+            @if (r.truncated) {
+              <p-message severity="warn" styleClass="truncated-banner">
+                Body truncated to 1 MiB for display.
+              </p-message>
+            }
+
+            <div class="body-toolbar">
+              <p-selectbutton
+                [options]="viewOptions()"
+                optionLabel="label"
+                optionValue="value"
+                [allowEmpty]="false"
+                [ngModel]="view()"
+                (ngModelChange)="setView($event)"
+              />
+              <p-button
+                [label]="copied() ? 'Copied' : 'Copy'"
+                [icon]="copied() ? 'pi pi-check' : 'pi pi-copy'"
+                severity="secondary"
+                [outlined]="true"
+                size="small"
+                (onClick)="copy()"
+              />
+            </div>
+
+            @switch (view()) {
+              @case ('json') {
+                <pre class="mono body-pre">{{ prettyJson() }}</pre>
+              }
+              @case ('html') {
+                <iframe class="html-preview" sandbox="" title="HTML preview" [srcdoc]="srcdoc()"></iframe>
+              }
+              @default {
+                <pre class="mono body-pre wrap">{{ r.body }}</pre>
+              }
+            }
+          }
+        </p-tabpanel>
+      </p-tabpanels>
+    </p-tabs>
+  </div>
+} @else {
+  <div class="placeholder">Select a row</div>
+}

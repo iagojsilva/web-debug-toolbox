@@ -1,0 +1,239 @@
+:host {
+  display: block;
+  height: 100%;
+  overflow: auto;
+}
+
+.page {
+  padding: 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.tool-header {
+  margin-bottom: 0;
+}
+
+.title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.inputs {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+
+  label {
+    font-weight: 500;
+  }
+}
+
+.full-width {
+  width: 100%;
+}
+
+.values-input {
+  resize: vertical;
+}
+
+.options-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.checkboxes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.5rem;
+  margin-bottom: 1rem;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.inline-hint {
+  margin-top: 0;
+}
+
+.headers {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.4rem;
+}
+
+.headers-title {
+  font-weight: 500;
+}
+
+.header-row {
+  display: flex;
+  gap: 0.5rem;
+  width: 100%;
+  align-items: center;
+
+  .header-name {
+    flex: 0 0 30%;
+  }
+
+  .header-value {
+    flex: 1 1 auto;
+  }
+}
+
+.actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.results {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.summary-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+
+  .progress {
+    flex: 1 1 200px;
+    min-width: 160px;
+  }
+
+  .count {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .counter {
+    font-size: 0.85rem;
+    color: var(--p-text-muted-color);
+
+    b {
+      color: var(--p-text-color);
+      font-variant-numeric: tabular-nums;
+    }
+  }
+
+  .c2xx b { color: var(--p-green-500); }
+  .c3xx b { color: var(--p-sky-500); }
+  .c4xx b { color: var(--p-orange-500); }
+  .c5xx b { color: var(--p-red-500); }
+
+  .elapsed {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.split-wrapper {
+  height: max(420px, calc(100vh - 3rem));
+}
+
+.table-pane,
+.detail-pane {
+  height: 100%;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.table-pane {
+  display: flex;
+  flex-direction: column;
+}
+
+.col-index {
+  width: 5.5rem;
+  white-space: nowrap;
+}
+
+.col-status {
+  width: 7.5rem;
+}
+
+.col-time,
+.col-size {
+  width: 6.5rem;
+  white-space: nowrap;
+}
+
+.col-value,
+.col-ct,
+.col-url {
+  max-width: 0; // lets ellipsis work inside table cells
+}
+
+.ellipsis {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+tr {
+  height: 37px;
+}
+
+tr.anomaly > td:first-child {
+  box-shadow: inset 4px 0 0 var(--p-amber-500);
+}
+
+.anomaly-icon {
+  color: var(--p-amber-500);
+  margin-right: 0.25rem;
+}
+
+.queued {
+  opacity: 0.35;
+}
+
+.empty {
+  text-align: center;
+  color: var(--p-text-muted-color);
+  padding: 1.5rem;
+}
+
+:host ::ng-deep {
+  .results-splitter {
+    height: 100%;
+  }
+
+  .results-splitter .p-splitterpanel {
+    overflow: hidden;
+    min-width: 0;
+  }
+
+  .table-pane > p-table,
+  .table-pane .p-datatable {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    height: 100%;
+  }
+
+  .results-table td {
+    white-space: nowrap;
+  }
+
+  .run-error {
+    width: 100%;
+  }
+}

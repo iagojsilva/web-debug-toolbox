@@ -1,0 +1,365 @@
+<div class="page">
+  <header class="tool-header">
+    <div class="title-row">
+      <h1>{{ toolName }}</h1>
+      @if (svc.proxyEnabled()) {
+        <p-tag severity="warn" icon="pi pi-directions" [value]="'Via proxy: ' + svc.proxy().url" />
+      }
+    </div>
+    <p>{{ toolDescription }}</p>
+  </header>
+
+  @if (svc.runError(); as err) {
+    <p-message severity="error" styleClass="run-error">{{ err }}</p-message>
+  }
+
+  <!-- Inputs -->
+  <section class="inputs">
+    <div class="field">
+      <label for="rr-template">URL template</label>
+      <input
+        id="rr-template"
+        type="text"
+        pInputText
+        class="mono full-width"
+        placeholder="https://example.com/items/[PLACEHOLDER]"
+        spellcheck="false"
+        autocomplete="off"
+        [ngModel]="svc.template()"
+        (ngModelChange)="svc.template.set($event)"
+        [attr.aria-invalid]="templateError() !== null"
+      />
+      @if (templateError(); as err) {
+        <small class="field-error">{{ err }}</small>
+      } @else {
+        <small class="field-hint">Every occurrence of [PLACEHOLDER] is replaced by the value.</small>
+      }
+    </div>
+
+    <div class="field">
+      <label for="rr-values">Values (one per line)</label>
+      <textarea
+        id="rr-values"
+        pTextarea
+        rows="10"
+        class="mono full-width values-input"
+        spellcheck="false"
+        [ngModel]="svc.valuesText()"
+        (ngModelChange)="svc.valuesText.set($event)"
+        [attr.aria-invalid]="valuesError() !== null"
+      ></textarea>
+      <small class="field-hint">{{ svc.valueCount() }} {{ svc.valueCount() === 1 ? 'value' : 'values' }}</small>
+      @if (valuesError(); as err) {
+        <small class="field-error">{{ err }}</small>
+      }
+    </div>
+
+    <p-panel
+      header="Options"
+      [toggleable]="true"
+      [collapsed]="svc.optionsCollapsed()"
+      (collapsedChange)="svc.optionsCollapsed.set(!!$event)"
+      styleClass="options-panel"
+    >
+      <div class="options-grid">
+        <div class="field">
+          <label for="rr-concurrency">Concurrency</label>
+          <p-inputnumber
+            inputId="rr-concurrency"
+            [ngModel]="svc.options().concurrency"
+            (ngModelChange)="svc.patchOptions({ concurrency: $event })"
+            [min]="1"
+            [max]="50"
+            [showButtons]="true"
+            [useGrouping]="false"
+          />
+          @if (svc.errors().concurrency; as err) {
+            <small class="field-error">{{ err }}</small>
+          }
+        </div>
+
+        <div class="field">
+          <label for="rr-delay">Delay between requests (ms)</label>
+          <p-inputnumber
+            inputId="rr-delay"
+            [ngModel]="svc.options().delayMs"
+            (ngModelChange)="svc.patchOptions({ delayMs: $event })"
+            [min]="0"
+            [max]="60000"
+            [step]="100"
+            [showButtons]="true"
+            [useGrouping]="false"
+          />
+          @if (svc.errors().delayMs; as err) {
+            <small class="field-error">{{ err }}</small>
+          }
+        </div>
+
+        <div class="field">
+          <label for="rr-timeout">Timeout per request (s)</label>
+          <p-inputnumber
+            inputId="rr-timeout"
+            [ngModel]="svc.options().timeoutSecs"
+            (ngModelChange)="svc.patchOptions({ timeoutSecs: $event })"
+            [min]="1"
+            [max]="300"
+            [showButtons]="true"
+            [useGrouping]="false"
+          />
+          @if (svc.errors().timeoutSecs; as err) {
+            <small class="field-error">{{ err }}</small>
+          }
+        </div>
+      </div>
+
+      <div class="checkboxes">
+        <div class="check">
+          <p-checkbox
+            inputId="rr-url-encode"
+            [binary]="true"
+            [ngModel]="svc.options().urlEncode"
+            (ngModelChange)="svc.patchOptions({ urlEncode: $event })"
+          />
+          <label for="rr-url-encode">URL-encode values</label>
+        </div>
+        <div class="check">
+          <p-checkbox
+            inputId="rr-trim"
+            [binary]="true"
+            [ngModel]="svc.options().trimValues"
+            (ngModelChange)="svc.patchOptions({ trimValues: $event })"
+          />
+          <label for="rr-trim">Trim values</label>
+        </div>
+        <div class="check">
+          <p-checkbox
+            inputId="rr-skip-empty"
+            [binary]="true"
+            [ngModel]="svc.options().skipEmpty"
+            (ngModelChange)="svc.patchOptions({ skipEmpty: $event })"
+          />
+          <label for="rr-skip-empty">Skip empty lines</label>
+        </div>
+        <div class="check">
+          <p-checkbox
+            inputId="rr-follow"
+            [binary]="true"
+            [ngModel]="svc.options().followRedirects"
+            (ngModelChange)="svc.patchOptions({ followRedirects: $event })"
+          />
+          <label for="rr-follow">Follow redirects</label>
+        </div>
+        <div class="check">
+          <p-checkbox
+            inputId="rr-insecure"
+            [binary]="true"
+            [ngModel]="svc.proxyEnabled() || svc.options().acceptInvalidCerts"
+            (ngModelChange)="svc.patchOptions({ acceptInvalidCerts: $event })"
+            [disabled]="svc.proxyEnabled()"
+          />
+          <label for="rr-insecure">Accept invalid TLS certificates</label>
+          @if (svc.proxyEnabled()) {
+            <small class="field-hint inline-hint">Forced on while proxy is enabled</small>
+          }
+        </div>
+      </div>
+
+      <div class="headers">
+        <div class="headers-title">Custom headers</div>
+        @for (h of svc.headers(); track h.id) {
+          <div class="header-row">
+            <input
+              type="text"
+              pInputText
+              class="mono header-name"
+              placeholder="Name"
+              spellcheck="false"
+              autocomplete="off"
+              [ngModel]="h.name"
+              (ngModelChange)="svc.updateHeader(h.id, { name: $event })"
+              [attr.aria-label]="'Header name ' + ($index + 1)"
+            />
+            <input
+              type="text"
+              pInputText
+              class="mono header-value"
+              placeholder="Value"
+              spellcheck="false"
+              autocomplete="off"
+              [ngModel]="h.value"
+              (ngModelChange)="svc.updateHeader(h.id, { value: $event })"
+              [attr.aria-label]="'Header value ' + ($index + 1)"
+            />
+            <p-button
+              icon="pi pi-times"
+              severity="secondary"
+              [text]="true"
+              ariaLabel="Remove header"
+              (onClick)="svc.removeHeader(h.id)"
+            />
+          </div>
+          @if (svc.errors().headers[h.id]; as err) {
+            <small class="field-error">{{ err }}</small>
+          }
+        }
+        <p-button
+          label="Add header"
+          icon="pi pi-plus"
+          size="small"
+          [text]="true"
+          (onClick)="svc.addHeader()"
+        />
+        <small class="field-hint">A User-Agent header overrides the default one. Rows with an empty name are ignored.</small>
+      </div>
+    </p-panel>
+
+    <div class="actions">
+      <p-button label="Run" icon="pi pi-play" [disabled]="!svc.canRun()" (onClick)="svc.run()" />
+      @if (svc.running()) {
+        <p-button
+          label="Cancel"
+          icon="pi pi-stop"
+          severity="danger"
+          [disabled]="svc.cancelling()"
+          (onClick)="svc.cancel()"
+        />
+      }
+      <p-button
+        label="Clear results"
+        icon="pi pi-trash"
+        severity="secondary"
+        [outlined]="true"
+        [disabled]="!svc.canClear()"
+        (onClick)="svc.clearResults()"
+      />
+    </div>
+  </section>
+
+  <!-- Results -->
+  <section class="results">
+    <div class="summary-bar">
+      <p-progressbar class="progress" [value]="svc.progress()" [showValue]="false" />
+      <span class="count">{{ svc.completed() }} / {{ svc.total() }}</span>
+      <span class="counter c2xx">2xx <b>{{ svc.counters().s2xx }}</b></span>
+      <span class="counter c3xx">3xx <b>{{ svc.counters().s3xx }}</b></span>
+      <span class="counter c4xx">4xx <b>{{ svc.counters().s4xx }}</b></span>
+      <span class="counter c5xx">5xx <b>{{ svc.counters().s5xx }}</b></span>
+      <span class="counter cerr">Errors <b>{{ svc.counters().errors }}</b></span>
+      <span class="counter ccancel">Cancelled <b>{{ svc.counters().cancelled }}</b></span>
+      @if (svc.summary(); as s) {
+        <span class="elapsed"><i class="pi pi-clock"></i> {{ formatElapsed(s.durationMs) }}</span>
+      }
+    </div>
+
+    <div class="filter-bar">
+      <p-selectbutton
+        [options]="filterOptions"
+        optionLabel="label"
+        optionValue="value"
+        [allowEmpty]="false"
+        [ngModel]="svc.filter()"
+        (ngModelChange)="onFilterChange($event)"
+      />
+    </div>
+
+    <div class="split-wrapper">
+      <p-splitter [panelSizes]="[60, 40]" [minSizes]="[25, 20]" styleClass="results-splitter">
+        <ng-template #panel>
+          <div class="table-pane">
+            <p-table
+              [value]="tableRows()"
+              dataKey="index"
+              selectionMode="single"
+              [selection]="svc.selectedRow()"
+              (selectionChange)="onSelectionChange($event)"
+              [metaKeySelection]="false"
+              [scrollable]="true"
+              scrollHeight="flex"
+              [virtualScroll]="useVirtualScroll()"
+              [virtualScrollItemSize]="virtualScrollItemSize"
+              [rowTrackBy]="trackRow"
+              sortMode="single"
+              size="small"
+              styleClass="results-table"
+            >
+              <ng-template #header>
+                <tr>
+                  <th pSortableColumn="index" class="col-index"># <p-sortIcon field="index" /></th>
+                  <th pSortableColumn="value" class="col-value">Value <p-sortIcon field="value" /></th>
+                  <th pSortableColumn="result.status" class="col-status">Status <p-sortIcon field="result.status" /></th>
+                  <th pSortableColumn="result.durationMs" class="col-time">Time <p-sortIcon field="result.durationMs" /></th>
+                  <th pSortableColumn="result.sizeBytes" class="col-size">Size <p-sortIcon field="result.sizeBytes" /></th>
+                  <th pSortableColumn="result.contentType" class="col-ct">Content-Type <p-sortIcon field="result.contentType" /></th>
+                  <th pSortableColumn="result.finalUrl" class="col-url">Final URL <p-sortIcon field="result.finalUrl" /></th>
+                </tr>
+              </ng-template>
+
+              <ng-template #body let-row>
+                <tr [pSelectableRow]="row" [class.anomaly]="svc.anomalies().has(row.index)">
+                  <td class="col-index">
+                    @if (svc.anomalies().has(row.index)) {
+                      <i class="pi pi-exclamation-triangle anomaly-icon" pTooltip="Anomaly"></i>
+                    }
+                    {{ row.index + 1 }}
+                  </td>
+                  <td class="col-value">
+                    <span class="mono ellipsis" [pTooltip]="row.value" tooltipPosition="top" [showDelay]="300">
+                      {{ row.value === '' ? '(empty)' : row.value }}
+                    </span>
+                  </td>
+                  <td class="col-status">
+                    @if (row.result) {
+                      <p-tag [value]="statusLabel(row.result)" [severity]="statusSeverity(row.result)" />
+                    } @else {
+                      <p-progressspinner
+                        strokeWidth="6"
+                        [class.queued]="row.status === 'pending'"
+                        [style]="{ width: '18px', height: '18px' }"
+                      />
+                    }
+                  </td>
+                  <td class="col-time">
+                    @if (row.result && !row.result.cancelled) {
+                      {{ row.result.durationMs }} ms
+                    }
+                  </td>
+                  <td class="col-size">
+                    @if (row.result) {
+                      {{ formatSize(row.result.sizeBytes, row.result.truncated) }}
+                    }
+                  </td>
+                  <td class="col-ct">
+                    @if (row.result) {
+                      <span class="ellipsis">{{ mediaType(row.result.contentType) }}</span>
+                    }
+                  </td>
+                  <td class="col-url">
+                    @if (row.result?.finalUrl; as finalUrl) {
+                      <span class="mono ellipsis" [pTooltip]="finalUrl" tooltipPosition="top" [showDelay]="300">
+                        {{ finalUrl }}
+                      </span>
+                    }
+                  </td>
+                </tr>
+              </ng-template>
+
+              <ng-template #emptymessage>
+                <tr>
+                  <td colspan="7" class="empty">
+                    {{ svc.hasResults() ? 'No rows match this filter' : 'No results yet' }}
+                  </td>
+                </tr>
+              </ng-template>
+            </p-table>
+          </div>
+        </ng-template>
+
+        <ng-template #panel>
+          <div class="detail-pane">
+            <app-result-detail [result]="selectedResult()" />
+          </div>
+        </ng-template>
+      </p-splitter>
+    </div>
+  </section>
+</div>

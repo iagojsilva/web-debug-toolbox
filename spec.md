@@ -1,0 +1,479 @@
+# Web Debug Toolbox — Specification (v1)
+
+> This spec is meant to be complete enough to implement without asking questions. When it says **MUST**, the requirement is mandatory. Anything not listed here is out of scope for v1.
+
+## 1. Overview
+
+**Web Debug Toolbox** is a Linux desktop app that collects small utilities for debugging web apps. New tools are added often, so the most important architectural goal is that **adding a tool is cheap, isolated and repeatable**.
+
+Tools run with native access to the computer through a Rust backend, not the browser sandbox. That means no CORS limits and raw control over HTTP.
+
+### 1.1 v1 scope
+- An app shell with a sidebar listing the tools and a main area showing the selected tool.
+- An app-wide **Settings** page with an HTTP proxy that is saved to disk.
+- Tool #1: the **Request Repeater**.
+- A **scaffold script** that creates new tools.
+- **Automated tests**, run with `cargo test` and `pnpm test`.
+
+### 1.2 Out of scope for v1
+Windows and macOS builds, installers and packaging, saving tool inputs or results across restarts, run history, exporting results, HTTP methods other than GET, a placeholder anywhere except the URL, SOCKS or authenticated proxies, cookie jars, a theme toggle, keyboard shortcuts, and loading plugins at runtime.
+
+---
+
+## 2. Tech Stack and Identity
+
+| Item | Value |
+|---|---|
+| App name | `Web Debug Toolbox` |
+| Bundle identifier | `dev.iago.webdebugtoolbox` |
+| Target OS | Linux only (development run; no packaging in v1) |
+| Shell | Tauri **2.x** |
+| Backend | Rust stable, edition 2021 |
+| Frontend | Angular (latest stable, ≥ 20): standalone components, signals, lazy-loaded routes |
+| UI library | **PrimeNG** (version matching Angular), theme **Aura** via `@primeuix/themes`, dark mode follows the OS (`darkModeSelector: 'system'`) |
+| Icons | `primeicons` |
+| Package manager | **pnpm** |
+| Frontend tests | The Angular CLI's default test runner for the chosen Angular version |
+| Rust tests | `cargo test`, using `wiremock` for HTTP integration tests |
+
+### 2.1 Rust dependencies
+`tauri` 2, `serde` + `serde_json`, `tokio` (features: `rt-multi-thread`, `macros`, `time`, `sync`), `futures`, `tokio-util` (for `CancellationToken`), `reqwest` (`default-features = false`, features: `rustls-tls`, `gzip`, `brotli`, `deflate`, `stream`), `url`, `percent-encoding`, `uuid` (`v4`), `thiserror`.
+Dev-dependencies: `wiremock`, `tokio` (`test-util`).
+
+### 2.2 Commands
+| Command | Purpose |
+|---|---|
+| `pnpm install` | Install frontend dependencies |
+| `pnpm tauri dev` | Run the app |
+| `pnpm test` | Run the Angular tests |
+| `cd src-tauri && cargo test` | Run the Rust tests |
+| `pnpm new-tool <kebab-name> [--native]` | Scaffold a tool (§6) |
+
+---
+
+## 3. Project Structure
+
+```
+web-debug-toolbox/
+├── package.json                          # includes "new-tool" script
+├── scripts/
+│   └── new-tool.mjs                      # scaffold script (§6)
+├── src/                                  # Angular app
+│   ├── app/
+│   │   ├── app.component.ts|html|scss    # shell: sidebar + router-outlet
+│   │   ├── app.config.ts                 # providers (router, PrimeNG, animations)
+│   │   ├── app.routes.ts                 # routes built from TOOLS + /settings
+│   │   ├── core/
+│   │   │   ├── tool-definition.ts
+│   │   │   ├── tool-registry.ts          # ← single list of all tools
+│   │   │   ├── tauri.service.ts          # typed invoke / Channel wrapper
+│   │   │   └── settings/
+│   │   │       ├── settings.service.ts
+│   │   │       ├── settings.models.ts
+│   │   │       └── settings-page.component.ts|html|scss
+│   │   ├── layout/sidebar/sidebar.component.ts|html|scss
+│   │   └── tools/
+│   │       └── request-repeater/
+│   │           ├── request-repeater.component.ts|html|scss
+│   │           ├── request-repeater.service.ts      # state + run logic
+│   │           ├── request-repeater.models.ts
+│   │           ├── anomaly.ts                       # pure function (§7.7)
+│   │           ├── result-detail/result-detail.component.ts|html|scss
+│   │           └── *.spec.ts
+│   └── styles.scss
+└── src-tauri/
+    ├── Cargo.toml
+    ├── tauri.conf.json
+    ├── capabilities/default.json
+    ├── src/
+    │   ├── main.rs
+    │   ├── lib.rs                        # builder, .manage(), generate_handler!
+    │   ├── error.rs                      # AppError
+    │   ├── app_core/
+    │   │   ├── mod.rs
+    │   │   ├── settings.rs               # load/save settings.json + commands
+    │   │   └── http.rs                   # shared reqwest client builder
+    │   └── tools/
+    │       ├── mod.rs
+    │       └── request_repeater/
+    │           ├── mod.rs                # #[tauri::command] fns
+    │           ├── models.rs
+    │           └── runner.rs             # core logic, no Tauri types
+    └── tests/
+        └── request_repeater.rs           # wiremock integration tests
+```
+
+---
+
+## 4. Application Shell
+
+### 4.1 Layout
+- The window's default size is 1280×800 and its minimum is 960×600. Title: `Web Debug Toolbox`.
+- **Left sidebar**, fixed at 240px:
+  - App name at the top.
+  - A search input (`p-iconfield` + `pInputText`). It filters the tools by `name`, `description` and `keywords`, case-insensitively.
+  - The tool list (icon + name), in registry order, with the active route highlighted. A tool's `description` is shown as its tooltip.
+  - A **Settings** entry (gear icon, `pi pi-cog`) pinned to the bottom, which goes to `/settings`.
+- **Main area**: `<router-outlet>`. Each tool page starts with a header showing the tool name and description.
+- Routes:
+  - `/` redirects to `/tools/<first tool id>`.
+  - `/tools/:id` lazy-loads the tool's component.
+  - `/settings` shows the Settings page.
+  - Any unknown route redirects to `/`.
+
+### 4.2 State while navigating
+Each tool keeps all its state (inputs, options, results, run status) in a service with `providedIn: 'root'`, using signals. Leaving a tool and coming back MUST keep its state. A run in progress MUST continue while the user is on another tool. State is **not** saved to disk, so it is lost when the app closes.
+
+---
+
+## 5. Settings (app-wide)
+
+### 5.1 Model
+```rust
+#[derive(Serialize, Deserialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AppSettings {
+    pub proxy: ProxySettings,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ProxySettings {
+    pub enabled: bool,   // default false
+    pub url: String,     // default "http://127.0.0.1:8080"
+}
+```
+
+### 5.2 Storage
+- The settings are saved to `<app_config_dir>/settings.json` (`app.path().app_config_dir()`), written as pretty JSON. Create the directory if it is missing.
+- If the file is missing or invalid, use the defaults. If it is invalid, also log a warning to stderr and do not crash.
+- The settings are loaded once at startup into `SettingsState(RwLock<AppSettings>)`, which is registered with `.manage()`.
+
+### 5.3 Commands
+- `settings_get() -> Result<AppSettings, AppError>`
+- `settings_set(settings: AppSettings) -> Result<AppSettings, AppError>`: validates, saves to disk, updates the state, and returns the saved value.
+
+### 5.4 Validation
+When `enabled` is true, `url` MUST parse as a URL with scheme `http` or `https`, a host, and a port. Otherwise return `AppError { kind: "validation", message }`.
+
+### 5.5 UI (`/settings`)
+- A "HTTP Proxy" panel with:
+  - an **Enabled** toggle (`p-toggleswitch`),
+  - a **Proxy URL** text input with placeholder `http://127.0.0.1:8080`,
+  - help text: "All HTTP tools route traffic through this proxy. While enabled, invalid TLS certificates are accepted (needed for Burp/ZAP interception)."
+- A **Save** button and a **Reset** button (Reset reverts to the last saved value). Show a success or error `p-toast` after saving.
+- Changes take effect for any run started after saving. A run already in progress keeps the settings it started with.
+
+### 5.6 Shared HTTP client (`app_core/http.rs`)
+`build_client(opts: &ClientOptions, settings: &AppSettings) -> Result<reqwest::Client, AppError>` is the **only** place where a `reqwest::Client` is built. Every HTTP tool MUST use it. It applies:
+- the timeout,
+- the redirect policy (`Policy::limited(10)` when following, `Policy::none()` otherwise),
+- `danger_accept_invalid_certs(opts.accept_invalid_certs || proxy.enabled)`,
+- `Proxy::all(proxy.url)` when the proxy is enabled,
+- the default User-Agent `WebDebugToolbox/<CARGO_PKG_VERSION>`,
+- **no** cookie store.
+
+---
+
+## 6. Tool Extension Model
+
+### 6.1 Frontend contract
+```ts
+// core/tool-definition.ts
+export interface ToolDefinition {
+  id: string;            // kebab-case, unique; used in route /tools/:id
+  name: string;
+  description: string;
+  icon: string;          // primeicons class, e.g. 'pi pi-replay'
+  keywords: string[];
+  loadComponent: () => Promise<Type<unknown>>;
+}
+```
+```ts
+// core/tool-registry.ts
+export const TOOLS: ToolDefinition[] = [
+  {
+    id: 'request-repeater',
+    name: 'Request Repeater',
+    description: 'Send a GET request for each value substituted into a URL template',
+    icon: 'pi pi-replay',
+    keywords: ['http', 'get', 'fuzz', 'repeat', 'request'],
+    loadComponent: () =>
+      import('../tools/request-repeater/request-repeater.component')
+        .then(m => m.RequestRepeaterComponent),
+  },
+  // @tool-registry-end  (scaffold script inserts above this line)
+];
+```
+The sidebar and the routes are both built from `TOOLS`.
+
+### 6.2 Backend contract
+- Each tool that needs native access lives in `src-tauri/src/tools/<snake_name>/`.
+- Command names follow `<short_tool_prefix>_<action>` (for example `repeater_run`).
+- Commands return `Result<T, AppError>`:
+  ```rust
+  #[derive(Debug, thiserror::Error, Serialize)]
+  #[serde(tag = "kind", content = "message", rename_all = "camelCase")]
+  pub enum AppError {
+      #[error("{0}")] Validation(String),
+      #[error("{0}")] Io(String),
+      #[error("{0}")] Http(String),
+      #[error("{0}")] Internal(String),
+  }
+  ```
+  On the frontend this arrives as `{ kind: 'validation' | 'io' | 'http' | 'internal', message: string }`.
+- Core logic goes in plain functions (`runner.rs`) that take no Tauri types, so they can be tested directly.
+- Marker comments that the scaffold script uses:
+  - `tools/mod.rs`: `// @tool-modules-end`
+  - `lib.rs` inside `generate_handler![...]`: `// @commands-end`
+
+### 6.3 Scaffold script (`scripts/new-tool.mjs`)
+Usage: `pnpm new-tool <kebab-name> [--native]`. It is plain Node with no extra dependencies.
+1. Validates that the name matches `^[a-z][a-z0-9]*(-[a-z0-9]+)*$`. If not, it prints the reason and exits with code 1.
+2. Fails with exit code 1 if `src/app/tools/<name>/` already exists.
+3. Creates `src/app/tools/<name>/<name>.component.ts|html|scss`, `<name>.service.ts` (root-provided, holds one example signal) and `<name>.models.ts`. The component shows the tool header and a "TODO" placeholder.
+4. Inserts a `ToolDefinition` entry above `// @tool-registry-end`, using Title Case of the name, `icon: 'pi pi-wrench'`, an empty `keywords` list and `description: 'TODO'`.
+5. With `--native`:
+   - creates `src-tauri/src/tools/<snake_name>/mod.rs` containing one example command `<snake_name>_ping() -> Result<String, AppError>`, which returns `"pong"`,
+   - adds `pub mod <snake_name>;` above `// @tool-modules-end`,
+   - adds `tools::<snake_name>::<snake_name>_ping,` above `// @commands-end`.
+6. Prints the files it created and the next steps.
+
+After the script runs, the app MUST compile and the new tool MUST appear in the sidebar with no manual edits.
+
+### 6.4 Manual checklist (what the script automates)
+1. Frontend folder. 2. Registry entry. 3. *(native)* Rust module. 4. `pub mod` line. 5. `generate_handler!` entry. 6. If the tool needs a Tauri plugin, add its permission to `capabilities/default.json` (always done by hand).
+
+---
+
+## 7. Tool #1 — Request Repeater
+
+### 7.1 Purpose
+Take a URL template containing `[PLACEHOLDER]` and a list of values. Send one **GET** request per value, with the value substituted into the URL, and show every response.
+
+### 7.2 Inputs
+| Field | Component | Rules |
+|---|---|---|
+| URL template | `pInputText` (single line, full width) | Required. Must contain `[PLACEHOLDER]` (exact, case-sensitive). Every occurrence is replaced. |
+| Values | `pTextarea` (rows 10, monospace) | One value per line, split on `\n` with any `\r` stripped. A live counter below it reads "N values" (after trim and empty-skip if those are on). |
+| Options | `p-panel`, collapsible, collapsed by default | See §7.3 |
+
+Buttons: **Run** (`pi pi-play`) and **Cancel** (`pi pi-stop`, only visible while running). **Clear results** (`pi pi-trash`) is enabled when there are results and no run is active.
+
+### 7.3 Options
+| Option | Control | Default | Range / rules |
+|---|---|---|---|
+| Concurrency | `p-inputnumber` | 5 | 1–50 |
+| Delay between requests (ms) | `p-inputnumber` | 0 | 0–60000. The minimum gap between the **start** of one request and the start of the next, across the whole run (not per worker). |
+| Timeout per request (s) | `p-inputnumber` | 10 | 1–300 |
+| URL-encode values | checkbox | on | Percent-encodes every byte that is not unreserved (`A-Z a-z 0-9 - . _ ~`) |
+| Trim values | checkbox | on | Trims whitespace at both ends of each line |
+| Skip empty lines | checkbox | on | Applied after trimming |
+| Follow redirects | checkbox | on | Up to 10 |
+| Accept invalid TLS certificates | checkbox | off | When the proxy is enabled: shown checked and disabled, with the hint "Forced on while proxy is enabled" |
+| Custom headers | editable list of key/value rows (add/remove) | empty | Header names must be valid HTTP tokens and values must not contain CR or LF. A `User-Agent` entry overrides the default UA. Rows with an empty key are ignored. |
+
+Duplicate values are allowed and are each requested.
+
+When the proxy is enabled, show a `p-tag` at the top of the tool reading "Via proxy: <url>".
+
+### 7.4 Validation (frontend; the backend validates again)
+Run is disabled and errors appear under their fields when any of these fail:
+- the template is empty or has no `[PLACEHOLDER]`,
+- the template with `[PLACEHOLDER]` replaced by `x` is not an absolute `http`/`https` URL,
+- there are 0 values after processing,
+- there are **more than 1,000** values ("Maximum 1,000 values per run"),
+- any option is out of range, or a header is invalid,
+- a run is already in progress (only one run at a time).
+
+### 7.5 Backend behaviour
+Commands:
+```rust
+#[tauri::command]
+async fn repeater_run(
+    req: RepeaterRequest,
+    on_event: tauri::ipc::Channel<RepeaterEvent>,
+    state: State<'_, RepeaterState>,
+    settings: State<'_, SettingsState>,
+) -> Result<String /* run_id */, AppError>;
+
+#[tauri::command]
+fn repeater_cancel(run_id: String, state: State<'_, RepeaterState>) -> Result<(), AppError>;
+```
+`RepeaterState` holds `Mutex<Option<(String, CancellationToken)>>`, the single active run.
+
+`repeater_run`:
+1. Validates the request (same rules as §7.4). Returns `AppError::Validation` if any rule fails, or if a run is already active.
+2. Takes a snapshot of the settings and builds the client with `app_core::http::build_client`.
+3. Processes the values (trim, skip empty, encode) and builds the list of URLs, keeping each one's original index in the processed list.
+4. Creates a `run_id` (uuid v4) and a token, stores them, and **returns the `run_id` immediately**. The work continues in a spawned tokio task.
+5. In the task:
+   - A dispatcher goes through the URLs in order. Before each dispatch it waits until `delay_ms` has passed since the previous dispatch. It also takes a semaphore permit, so at most `concurrency` requests are in flight.
+   - On dispatch it sends `Started { index }`. On completion it sends `Finished { index, result }`.
+   - On each request it attaches the custom headers and sends a GET.
+   - It reads the body as a stream. It counts **all** bytes for `size_bytes` but keeps only the first **1 MiB** (1,048,576 bytes), setting `truncated` if anything was dropped.
+   - Body text: if the kept bytes are valid UTF-8, `body = Some(text)` and `is_binary = false`. Otherwise `body = None` and `is_binary = true`.
+   - Network, TLS, timeout and redirect-limit failures give `status = None` and `error = Some(<readable message>)`.
+   - On cancel: in-flight requests are dropped, and every request that has not finished gets a `Finished` event with `error = Some("cancelled")` and `cancelled = true`.
+   - At the end it sends `Done { summary }` and clears the active run.
+6. `repeater_cancel` with an unknown or finished `run_id` is a no-op that returns `Ok(())`.
+
+Panics are not allowed. Every failure becomes a per-row error or an `AppError`.
+
+### 7.6 Data contracts
+```rust
+#[derive(Deserialize)] #[serde(rename_all = "camelCase")]
+pub struct RepeaterRequest {
+    pub url_template: String,
+    pub values: Vec<String>,          // raw lines; backend applies trim/skip/encode
+    pub options: RepeaterOptions,
+}
+
+#[derive(Deserialize)] #[serde(rename_all = "camelCase")]
+pub struct RepeaterOptions {
+    pub concurrency: usize,           // 1..=50
+    pub delay_ms: u64,                // 0..=60000
+    pub timeout_secs: u64,            // 1..=300
+    pub url_encode: bool,
+    pub trim_values: bool,
+    pub skip_empty: bool,
+    pub follow_redirects: bool,
+    pub accept_invalid_certs: bool,
+    pub headers: Vec<HeaderPair>,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct HeaderPair { pub name: String, pub value: String }
+
+#[derive(Serialize, Clone)]
+#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum RepeaterEvent {
+    Started  { index: usize },
+    Finished { index: usize, result: RepeaterResult },
+    Done     { summary: RunSummary },
+}
+
+#[derive(Serialize, Clone)] #[serde(rename_all = "camelCase")]
+pub struct RepeaterResult {
+    pub value: String,                // processed value before URL-encoding
+    pub url: String,                  // URL actually requested
+    pub final_url: Option<String>,    // after redirects
+    pub status: Option<u16>,
+    pub duration_ms: u64,             // dispatch → body fully read
+    pub size_bytes: Option<u64>,      // full body size
+    pub content_type: Option<String>,
+    pub request_headers: Vec<HeaderPair>,  // incl. User-Agent actually sent
+    pub response_headers: Vec<HeaderPair>,
+    pub body: Option<String>,         // ≤ 1 MiB, UTF-8 only
+    pub is_binary: bool,
+    pub truncated: bool,
+    pub error: Option<String>,
+    pub cancelled: bool,
+}
+
+#[derive(Serialize, Clone)] #[serde(rename_all = "camelCase")]
+pub struct RunSummary {
+    pub total: usize, pub ok: usize,  // ok = got any HTTP status
+    pub errors: usize, pub cancelled: usize, pub duration_ms: u64,
+}
+```
+`request-repeater.models.ts` mirrors these types exactly, in camelCase.
+
+### 7.7 Results UI
+Layout under the inputs: a **resizable horizontal split** (`p-splitter`). The results table is on the left (default 60%) and the detail pane is on the right (40%). The detail pane shows "Select a row" until a row is clicked.
+
+**Summary bar** above the table: a `p-progressbar` (completed / total), then counters for 2xx / 3xx / 4xx / 5xx / errors / cancelled, and the total elapsed time when the run is done.
+
+**Table** (`p-table`, scrollable, single row selection, sortable columns; rows start in input order):
+
+| Column | Content |
+|---|---|
+| # | 1-based index |
+| Value | Processed value, monospace, ellipsis with the full text in a tooltip |
+| Status | `p-tag` colored by class: 2xx success, 3xx info, 4xx warn, 5xx danger, error/cancelled secondary (shows "ERR" or "CANCELLED") |
+| Time | `duration_ms` + " ms" |
+| Size | Human-readable (B / KB / MB), with a "+" suffix if truncated |
+| Content-Type | Without parameters (part before `;`) |
+| Final URL | Ellipsis + tooltip |
+
+Rows that are pending show a `p-progressspinner` (small) in the Status cell.
+
+**Status filter**: a `p-selectbutton` with the options All / 2xx / 3xx / 4xx / 5xx / Errors / Anomalies.
+
+**Anomaly highlighting** (pure function `computeAnomalies(results): Set<index>` in `anomaly.ts`, recomputed whenever a result arrives):
+- Consider only finished, non-cancelled rows.
+- `modeStatus` = the most frequent status among rows that have a status (ties go to the lowest code).
+- `medianSize` = the median `size_bytes` of the rows whose status equals `modeStatus`.
+- A row is an **anomaly** if it has an error, **or** its status ≠ `modeStatus`, **or** `|size − medianSize| > 5% of medianSize`. When `medianSize` is 0, any size other than 0 counts.
+- Do not flag anything until at least 3 rows have finished.
+- Anomalous rows get a colored left border (amber) and a `pi pi-exclamation-triangle` icon in the # column.
+
+**Detail pane** (`result-detail` component), with tabs (`p-tabs`):
+1. **Request**: `GET <url>`, the final URL if different, and the request headers table.
+2. **Response headers**: a key/value table.
+3. **Body**: a view selector (`p-selectbutton`) with the views below. The default is Pretty JSON if available, otherwise HTML if available, otherwise Raw.
+   - **Pretty JSON**: available when the content type contains `json` or the body parses as JSON. Shows `JSON.stringify(parsed, null, 2)` in a monospace `<pre>`.
+   - **HTML preview**: available when the content type contains `text/html`. Renders in an `<iframe sandbox="">` (no scripts, no forms, no same-origin) using `srcdoc`. The script MUST inject `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">` at the start of the document so the preview makes no network requests.
+   - **Raw**: always available. Monospace `<pre>` with wrapping.
+   - If `is_binary`: show "Binary content (N bytes) — not displayed" in place of the views.
+   - If `truncated`: show a warning banner, "Body truncated to 1 MiB for display."
+   - A **Copy** button copies the current view's text (not available for the HTML preview, where it copies the raw HTML).
+4. If `error`: show it in a `p-message` (severity error) above the tabs.
+
+### 7.8 Acceptance criteria
+- [ ] A URL without `[PLACEHOLDER]` shows an error and keeps Run disabled.
+- [ ] More than 1,000 values shows an error and keeps Run disabled.
+- [ ] With 3 values, exactly 3 GETs are sent, each to the correct substituted and encoded URL. With encoding on, `a b/c` becomes `a%20b%2Fc`.
+- [ ] Results appear one at a time during the run, and the progress bar updates.
+- [ ] Concurrency 2 means no more than 2 requests are ever in flight at once (checked in a test).
+- [ ] With delay 200 ms and 5 values, request starts are at least 200 ms apart (checked in a test).
+- [ ] A timeout or connection refusal shows as an error row and the rest of the run continues.
+- [ ] Cancel stops the run within about 1 s. The remaining rows show CANCELLED and the summary counts them.
+- [ ] Switching to Settings and back keeps the inputs and results, and an active run keeps going.
+- [ ] With the proxy enabled, traffic goes through the proxy and self-signed certificates are accepted.
+- [ ] JSON bodies are pretty-printed. HTML shows as a sandboxed preview that makes no network requests. Binary bodies are not displayed.
+- [ ] Rows whose status or size differs from the majority are highlighted, and the Anomalies filter shows exactly those rows.
+
+---
+
+## 8. Testing Requirements (Definition of Done)
+`cargo test` and `pnpm test` MUST both pass.
+
+**Rust unit tests** (`runner.rs`, `settings.rs`, `http.rs`):
+- placeholder substitution, including multiple occurrences
+- percent-encoding of special characters and UTF-8
+- trim and skip-empty handling
+- every validation rule in §7.4 and §5.4
+- settings fall back to defaults when the file is missing or invalid, and a save followed by a load gives back the same settings (using a temp dir)
+
+**Rust integration tests** (`tests/request_repeater.rs`, using `wiremock`; the runner is called directly through a callback or mpsc sink rather than a Tauri `Channel`. Design `runner.rs` so the event sink is generic):
+- results for 200 / 404 / 500
+- redirects are followed and `final_url` is set
+- a timeout produces an error row
+- the concurrency limit holds (the mock tracks concurrent hits through its response delay)
+- the delay spacing holds
+- cancel marks the remaining rows as cancelled
+- a body larger than 1 MiB is truncated with the correct `size_bytes`
+- custom headers and the default User-Agent are sent
+
+**Angular tests:**
+- `computeAnomalies`: all branches, including ties, `medianSize` = 0 and fewer than 3 rows
+- repeater form validation
+- the repeater service places out-of-order `Finished` events by index
+- the sidebar filter
+- the settings page save flow (with a mocked `TauriService`)
+
+---
+
+## 9. Non-functional
+- The UI MUST stay responsive with 1,000 results. Enable the table's virtual scroll when there are more than 200 rows.
+- No `unwrap()`/`expect()` on user input or I/O paths in Rust.
+- Tauri capabilities stay minimal: `core:default` plus nothing else for v1. All HTTP goes through Rust.
+- No telemetry and no outbound calls except those the user triggers.
+
+---
+
+## 10. Roadmap (not v1)
+Other HTTP methods and a request body; a placeholder in headers or body; multiple named placeholders; loading values from a file; export to CSV/JSON and copy as cURL; saving inputs and run history; SOCKS and authenticated proxies; a cookie jar option; keyboard shortcuts; a theme toggle; Windows/macOS builds and Linux packages (.deb/AppImage).
+
+Candidate future tools: JWT decoder, Base64/URL encoder and decoder, hash generator, response diff, header inspector, cURL ↔ request converter, regex tester, local port scanner.

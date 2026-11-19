@@ -1,0 +1,110 @@
+import { Component, computed, inject } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { ButtonModule } from 'primeng/button';
+import { CheckboxModule } from 'primeng/checkbox';
+import { InputNumberModule } from 'primeng/inputnumber';
+import { InputTextModule } from 'primeng/inputtext';
+import { MessageModule } from 'primeng/message';
+import { PanelModule } from 'primeng/panel';
+import { ProgressBarModule } from 'primeng/progressbar';
+import { ProgressSpinnerModule } from 'primeng/progressspinner';
+import { SelectButtonModule } from 'primeng/selectbutton';
+import { SplitterModule } from 'primeng/splitter';
+import { TableModule } from 'primeng/table';
+import { TagModule } from 'primeng/tag';
+import { TextareaModule } from 'primeng/textarea';
+import { TooltipModule } from 'primeng/tooltip';
+import { TOOLS } from '../../core/tool-registry';
+import { formatElapsed, formatSize, mediaType, statusLabel, statusSeverity } from './format';
+import { RepeaterRow, ResultFilter } from './request-repeater.models';
+import { RequestRepeaterService } from './request-repeater.service';
+import { ResultDetailComponent } from './result-detail/result-detail.component';
+
+const TOOL_ID = 'request-repeater';
+
+/** Above this many rows the results table switches to virtual scrolling (§9). */
+const VIRTUAL_SCROLL_THRESHOLD = 200;
+
+@Component({
+  selector: 'app-request-repeater',
+  imports: [
+    FormsModule,
+    ButtonModule,
+    CheckboxModule,
+    InputNumberModule,
+    InputTextModule,
+    MessageModule,
+    PanelModule,
+    ProgressBarModule,
+    ProgressSpinnerModule,
+    SelectButtonModule,
+    SplitterModule,
+    TableModule,
+    TagModule,
+    TextareaModule,
+    TooltipModule,
+    ResultDetailComponent,
+  ],
+  templateUrl: './request-repeater.component.html',
+  styleUrl: './request-repeater.component.scss',
+})
+export class RequestRepeaterComponent {
+  readonly svc = inject(RequestRepeaterService);
+
+  readonly tool = TOOLS.find((t) => t.id === TOOL_ID);
+  readonly toolName = this.tool?.name ?? 'Request Repeater';
+  readonly toolDescription =
+    this.tool?.description ?? 'Send a GET request for each value substituted into a URL template';
+
+  // Mutable array type: p-selectbutton's `options` input is typed `any[]`, and a ReadonlyArray is
+  // not assignable to it under strictTemplates.
+  readonly filterOptions: { label: string; value: ResultFilter }[] = [
+    { label: 'All', value: 'all' },
+    { label: '2xx', value: '2xx' },
+    { label: '3xx', value: '3xx' },
+    { label: '4xx', value: '4xx' },
+    { label: '5xx', value: '5xx' },
+    { label: 'Errors', value: 'errors' },
+    { label: 'Anomalies', value: 'anomalies' },
+  ];
+
+  /**
+   * PrimeNG's Table sorts its `value` array in place, so it gets a copy: the service's `rows`
+   * array must stay in index order (events are placed by position).
+   */
+  readonly tableRows = computed(() => [...this.svc.filteredRows()]);
+
+  readonly virtualScrollItemSize = 37;
+  readonly useVirtualScroll = computed(() => this.tableRows().length > VIRTUAL_SCROLL_THRESHOLD);
+
+  readonly selectedResult = computed(() => this.svc.selectedRow()?.result ?? null);
+
+  // "Required" style errors are only shown once the user typed something, to avoid a red form on
+  // first open. Run stays disabled either way.
+  readonly templateError = computed(() =>
+    this.svc.template() === '' ? null : (this.svc.errors().template ?? null),
+  );
+  readonly valuesError = computed(() =>
+    this.svc.valuesText() === '' ? null : (this.svc.errors().values ?? null),
+  );
+
+  // Template helpers
+  readonly statusLabel = statusLabel;
+  readonly statusSeverity = statusSeverity;
+  readonly formatSize = formatSize;
+  readonly mediaType = mediaType;
+  readonly formatElapsed = formatElapsed;
+
+  readonly trackRow = (_: number, row: RepeaterRow): number => row.index;
+
+  onSelectionChange(row: RepeaterRow | RepeaterRow[] | null | undefined): void {
+    const selected = Array.isArray(row) ? (row[0] ?? null) : (row ?? null);
+    this.svc.select(selected ? selected.index : null);
+  }
+
+  onFilterChange(value: ResultFilter | null): void {
+    if (value) {
+      this.svc.filter.set(value);
+    }
+  }
+}

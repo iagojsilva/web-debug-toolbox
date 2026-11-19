@@ -1,0 +1,311 @@
+import { TestBed } from '@angular/core/testing';
+import { SettingsService } from '../../core/settings/settings.service';
+import { TauriService } from '../../core/tauri.service';
+import { RepeaterEvent, RepeaterRequest, RepeaterResult } from './request-repeater.models';
+import { RequestRepeaterService } from './request-repeater.service';
+
+function result(value: string, status: number | null, extra: Partial<RepeaterResult> = {}): RepeaterResult {
+  return {
+    value,
+    url: `https://example.com/${value}`,
+    finalUrl: `https://example.com/${value}`,
+    status,
+    durationMs: 10,
+    sizeBytes: 100,
+    contentType: 'text/plain',
+    requestHeaders: [],
+    responseHeaders: [],
+    body: 'ok',
+    isBinary: false,
+    truncated: false,
+    error: status === null ? 'connection refused' : null,
+    cancelled: false,
+    ...extra,
+  };
+}
+
+describe('RequestRepeaterService', () => {
+  let service: RequestRepeaterService;
+  let invoke: jasmine.Spy;
+  let onMessage: ((m: RepeaterEvent) => void) | undefined;
+  const fakeChannel = { id: 'fake-channel' };
+
+  beforeEach(() => {
+    onMessage = undefined;
+    invoke = jasmine.createSpy('invoke').and.callFake((cmd: string) => {
+      switch (cmd) {
+        case 'repeater_run':
+          return Promise.resolve('run-1');
+        case 'repeater_cancel':
+          return Promise.resolve(undefined);
+        default:
+          return Promise.reject({ kind: 'internal', message: `unexpected ${cmd}` });
+      }
+    });
+    const tauriMock = {
+      invoke,
+      createChannel: jasmine.createSpy('createChannel').and.callFake((cb: (m: RepeaterEvent) => void) => {
+        onMessage = cb;
+        return fakeChannel;
+      }),
+    };
+
+    TestBed.configureTestingModule({
+      providers: [{ provide: TauriService, useValue: tauriMock }],
+    });
+    service = TestBed.inject(RequestRepeaterService);
+  });
+
+  function fillValidForm(values = 'a\nb\nc'): void {
+    service.template.set('https://example.com/[PLACEHOLDER]');
+    service.valuesText.set(values);
+  }
+
+  describe('processValues', () => {
+    it('strips \\r, splits on \\n, trims and skips empty lines', () => {
+      expect(service.processValues(' a \r\n\r\nb\n', true, true)).toEqual(['a', 'b']);
+    });
+
+    it('keeps whitespace and empty lines when trim/skip are off', () => {
+      expect(service.processValues(' a \r\n\r\nb', false, false)).toEqual([' a ', '', 'b']);
+    });
+
+    it('skips lines that become empty after trimming', () => {
+      expect(service.processValues('a\n   \nb', true, true)).toEqual(['a', 'b']);
+      expect(service.processValues('a\n   \nb', false, true)).toEqual(['a', '   ', 'b']);
+    });
+
+    it('updates the live counter with the options', () => {
+      service.valuesText.set('a\n\nb\n');
+      expect(service.valueCount()).toBe(2);
+      service.patchOptions({ skipEmpty: false });
+      expect(service.valueCount()).toBe(4);
+    });
+  });
+
+  describe('validation', () => {
+    it('is valid with a correct template and values', () => {
+      fillValidForm();
+      expect(service.isValid()).toBeTrue();
+      expect(service.canRun()).toBeTrue();
+    });
+
+    it('requires a template', () => {
+      service.valuesText.set('a');
+      expect(service.validate().template).toBe('URL template is required');
+      expect(service.canRun()).toBeFalse();
+    });
+
+    it('requires [PLACEHOLDER] in the template (case-sensitive)', () => {
+      service.valuesText.set('a');
+      service.template.set('https://example.com/[placeholder]');
+      expect(service.validate().template).toContain('[PLACEHOLDER]');
+      expect(service.canRun()).toBeFalse();
+    });
+
+    it('requires an absolute http/https URL', () => {
+      service.valuesText.set('a');
+      service.template.set('/relative/[PLACEHOLDER]');
+      expect(service.validate().template).toContain('absolute');
+      service.template.set('ftp://example.com/[PLACEHOLDER]');
+      expect(service.validate().template).toContain('absolute');
+      service.template.set('http://[PLACEHOLDER].example.com/');
+      expect(service.validate().template).toBeUndefined();
+    });
+
+    it('requires at least one value after processing', () => {
+      service.template.set('https://example.com/[PLACEHOLDER]');
+      service.valuesText.set('\n   \n');
+      expect(service.validate().values).toBe('At least one value is required');
+    });
+
+    it('rejects more than 1,000 values', () => {
+      service.template.set('https://example.com/[PLACEHOLDER]');
+      const lines = Array.from({ length: 1001 }, (_, i) => `v${i}`);
+      service.valuesText.set(lines.join('\n'));
+      expect(service.validate().values).toBe('Maximum 1,000 values per run');
+      expect(service.canRun()).toBeFalse();
+
+      service.valuesText.set(lines.slice(0, 1000).join('\n'));
+      expect(service.validate().values).toBeUndefined();
+    });
+
+    it('checks option ranges', () => {
+      fillValidForm();
+      service.patchOptions({ concurrency: 0 });
+      expect(service.validate().concurrency).toBeDefined();
+      service.patchOptions({ concurrency: 51 });
+      expect(service.validate().concurrency).toBeDefined();
+      service.patchOptions({ concurrency: 50, delayMs: 60001 });
+      expect(service.validate().concurrency).toBeUndefined();
+      expect(service.validate().delayMs).toBeDefined();
+      service.patchOptions({ delayMs: 0, timeoutSecs: 0 });
+      expect(service.validate().delayMs).toBeUndefined();
+      expect(service.validate().timeoutSecs).toBeDefined();
+      service.patchOptions({ timeoutSecs: null });
+      expect(service.validate().timeoutSecs).toBeDefined();
+      service.patchOptions({ timeoutSecs: 300 });
+      expect(service.isValid()).toBeTrue();
+    });
+
+    it('validates header names and values, ignoring rows with an empty name', () => {
+      fillValidForm();
+      service.addHeader();
+      const id = service.headers()[0].id;
+
+      service.updateHeader(id, { name: '', value: 'anything\r\n' });
+      expect(service.isValid()).toBeTrue();
+
+      service.updateHeader(id, { name: 'Bad Name', value: 'x' });
+      expect(service.validate().headers[id]).toBe('Invalid header name');
+
+      service.updateHeader(id, { name: 'X-Test', value: 'line1\nline2' });
+      expect(service.validate().headers[id]).toContain('CR or LF');
+
+      service.updateHeader(id, { name: 'X-Test', value: 'fine' });
+      expect(service.isValid()).toBeTrue();
+    });
+
+    it('cannot run while a run is in progress', async () => {
+      fillValidForm();
+      await service.run();
+      expect(service.running()).toBeTrue();
+      expect(service.isValid()).toBeTrue();
+      expect(service.canRun()).toBeFalse();
+    });
+  });
+
+  describe('run', () => {
+    it('sends the request through the channel and creates pending rows', async () => {
+      fillValidForm(' a \r\nb\n\nc\n');
+      service.addHeader();
+      service.updateHeader(service.headers()[0].id, { name: ' X-Api ', value: 'k' });
+      service.addHeader(); // empty name -> ignored
+
+      await service.run();
+
+      expect(invoke).toHaveBeenCalledWith('repeater_run', jasmine.any(Object));
+      const args = invoke.calls.mostRecent().args[1] as { req: RepeaterRequest; onEvent: unknown };
+      expect(args.onEvent).toBe(fakeChannel);
+      expect(args.req.urlTemplate).toBe('https://example.com/[PLACEHOLDER]');
+      expect(args.req.values).toEqual([' a ', 'b', '', 'c', '']);
+      expect(args.req.options.headers).toEqual([{ name: 'X-Api', value: 'k' }]);
+      expect(args.req.options.concurrency).toBe(5);
+
+      expect(service.runId()).toBe('run-1');
+      expect(service.running()).toBeTrue();
+      expect(service.rows().map((r) => r.value)).toEqual(['a', 'b', 'c']);
+      expect(service.rows().every((r) => r.status === 'pending')).toBeTrue();
+    });
+
+    it('places out-of-order finished events by index', async () => {
+      fillValidForm('a\nb\nc');
+      await service.run();
+      expect(onMessage).toBeDefined();
+      const emit = onMessage!;
+
+      emit({ type: 'started', index: 0 });
+      emit({ type: 'started', index: 1 });
+      emit({ type: 'started', index: 2 });
+      expect(service.rows().map((r) => r.status)).toEqual(['running', 'running', 'running']);
+
+      emit({ type: 'finished', index: 2, result: result('c', 500) });
+      expect(service.rows()[2].status).toBe('done');
+      expect(service.rows()[2].result?.status).toBe(500);
+      expect(service.rows()[0].result).toBeNull();
+      expect(service.completed()).toBe(1);
+
+      emit({ type: 'finished', index: 0, result: result('a', 200) });
+      emit({ type: 'finished', index: 1, result: result('b', null) });
+
+      const rows = service.rows();
+      expect(rows.map((r) => r.index)).toEqual([0, 1, 2]);
+      expect(rows.map((r) => r.result?.value)).toEqual(['a', 'b', 'c']);
+      expect(rows.map((r) => r.result?.status ?? null)).toEqual([200, null, 500]);
+      expect(service.completed()).toBe(3);
+      expect(service.progress()).toBe(100);
+      expect(service.counters()).toEqual({ s2xx: 1, s3xx: 0, s4xx: 0, s5xx: 1, errors: 1, cancelled: 0 });
+
+      emit({ type: 'done', summary: { total: 3, ok: 2, errors: 1, cancelled: 0, durationMs: 42 } });
+      expect(service.running()).toBeFalse();
+      expect(service.summary()?.durationMs).toBe(42);
+      expect(service.canClear()).toBeTrue();
+    });
+
+    it('ignores events with an out-of-range index', async () => {
+      fillValidForm('a');
+      await service.run();
+      onMessage!({ type: 'finished', index: 5, result: result('zz', 200) });
+      expect(service.rows().length).toBe(1);
+      expect(service.rows()[0].result).toBeNull();
+    });
+
+    it('filters rows by status class, errors and anomalies', async () => {
+      fillValidForm('a\nb\nc\nd');
+      await service.run();
+      const emit = onMessage!;
+      emit({ type: 'finished', index: 0, result: result('a', 200) });
+      emit({ type: 'finished', index: 1, result: result('b', 200) });
+      emit({ type: 'finished', index: 2, result: result('c', 404) });
+      emit({ type: 'finished', index: 3, result: result('d', null) });
+
+      service.filter.set('2xx');
+      expect(service.filteredRows().map((r) => r.index)).toEqual([0, 1]);
+      service.filter.set('4xx');
+      expect(service.filteredRows().map((r) => r.index)).toEqual([2]);
+      service.filter.set('errors');
+      expect(service.filteredRows().map((r) => r.index)).toEqual([3]);
+      service.filter.set('anomalies');
+      expect(service.filteredRows().map((r) => r.index)).toEqual([2, 3]);
+      service.filter.set('all');
+      expect(service.filteredRows().length).toBe(4);
+    });
+
+    it('shows the backend error and resets the running state when invoke fails', async () => {
+      fillValidForm();
+      invoke.and.callFake(() => Promise.reject({ kind: 'validation', message: 'a run is already active' }));
+      await service.run();
+      expect(service.running()).toBeFalse();
+      expect(service.runError()).toBe('a run is already active');
+      expect(service.rows().length).toBe(0);
+    });
+
+    it('cancel invokes repeater_cancel with the run id', async () => {
+      fillValidForm();
+      await service.run();
+      await service.cancel();
+      expect(invoke).toHaveBeenCalledWith('repeater_cancel', { runId: 'run-1' });
+      expect(service.cancelling()).toBeTrue();
+
+      onMessage!({ type: 'done', summary: { total: 3, ok: 0, errors: 0, cancelled: 3, durationMs: 5 } });
+      expect(service.running()).toBeFalse();
+      expect(service.cancelling()).toBeFalse();
+    });
+
+    it('clearResults resets results but keeps the form', async () => {
+      fillValidForm();
+      await service.run();
+      service.clearResults(); // ignored while running
+      expect(service.rows().length).toBe(3);
+
+      onMessage!({ type: 'done', summary: { total: 3, ok: 0, errors: 0, cancelled: 0, durationMs: 1 } });
+      service.select(1);
+      service.clearResults();
+      expect(service.rows().length).toBe(0);
+      expect(service.summary()).toBeNull();
+      expect(service.selectedIndex()).toBeNull();
+      expect(service.template()).toBe('https://example.com/[PLACEHOLDER]');
+    });
+  });
+
+  describe('proxy', () => {
+    it('forces acceptInvalidCerts when the proxy is enabled', async () => {
+      TestBed.inject(SettingsService).settings.set({ proxy: { enabled: true, url: 'http://127.0.0.1:8080' } });
+      fillValidForm();
+      expect(service.proxyEnabled()).toBeTrue();
+      await service.run();
+      const args = invoke.calls.mostRecent().args[1] as { req: RepeaterRequest };
+      expect(args.req.options.acceptInvalidCerts).toBeTrue();
+    });
+  });
+});
