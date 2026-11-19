@@ -105,16 +105,5 @@ pub fn repeater_cancel(run_id: String, state: State<'_, RepeaterState>) -> Resul
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn clear_only_matching_run() {
-        let state = RepeaterState::default();
-        *lock(&state.0) = Some(("a".to_string(), CancellationToken::new()));
-        clear_if_current(&state.0, "b");
-        assert!(lock(&state.0).is_some());
-        clear_if_current(&state.0, "a");
-        assert!(lock(&state.0).is_none());
-    }
-}
+#[path = "mod_tests.rs"]
+mod tests;

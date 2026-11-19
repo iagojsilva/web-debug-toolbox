@@ -2,6 +2,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { SettingsService } from '../../core/settings/settings.service';
 import { TauriService, toAppError } from '../../core/tauri.service';
 import { computeAnomalies } from './anomaly';
+import { CurlImport } from './curl-import';
 import {
   effectiveHeaders,
   hasErrors,
@@ -156,6 +157,22 @@ export class RequestRepeaterService {
 
   removeHeader(id: number): void {
     this.headers.update((h) => h.filter((row) => row.id !== id));
+  }
+
+  /**
+   * Fills the form from a parsed curl command: replaces the URL template and the custom headers,
+   * and applies the options the command sets. Values and results are left alone.
+   */
+  applyCurlImport(imp: CurlImport): void {
+    if (this.running()) {
+      return;
+    }
+    this.template.set(imp.url);
+    this.headers.set(imp.headers.map((h) => ({ id: this.nextHeaderId++, name: h.name, value: h.value })));
+    this.patchOptions(imp.options);
+    if (imp.headers.length > 0 || Object.keys(imp.options).length > 0) {
+      this.optionsCollapsed.set(false);
+    }
   }
 
   /** Spec helper: same processing as the backend (strip \r, split \n, trim, skip empty). */

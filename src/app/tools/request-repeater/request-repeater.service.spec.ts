@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { SettingsService } from '../../core/settings/settings.service';
 import { TauriService } from '../../core/tauri.service';
+import { parseCurl } from './curl-import';
 import { RepeaterEvent, RepeaterRequest, RepeaterResult } from './request-repeater.models';
 import { RequestRepeaterService } from './request-repeater.service';
 
@@ -294,6 +295,35 @@ describe('RequestRepeaterService', () => {
       expect(service.rows().length).toBe(0);
       expect(service.summary()).toBeNull();
       expect(service.selectedIndex()).toBeNull();
+      expect(service.template()).toBe('https://example.com/[PLACEHOLDER]');
+    });
+  });
+
+  describe('applyCurlImport', () => {
+    it('replaces template and headers, patches options and keeps values', () => {
+      service.valuesText.set('a\nb');
+      service.addHeader();
+      service.applyCurlImport(
+        parseCurl(`curl -k -H 'X-A: 1' -b 's=1' 'https://x.test/[PLACEHOLDER]'`),
+      );
+      expect(service.template()).toBe('https://x.test/[PLACEHOLDER]');
+      expect(service.headers().map((h) => [h.name, h.value])).toEqual([
+        ['X-A', '1'],
+        ['Cookie', 's=1'],
+      ]);
+      expect(new Set(service.headers().map((h) => h.id)).size).toBe(2);
+      expect(service.options().acceptInvalidCerts).toBeTrue();
+      expect(service.options().followRedirects).toBeFalse();
+      expect(service.options().concurrency).toBe(5);
+      expect(service.optionsCollapsed()).toBeFalse();
+      expect(service.valuesText()).toBe('a\nb');
+      expect(service.canRun()).toBeTrue();
+    });
+
+    it('does nothing while a run is active', async () => {
+      fillValidForm();
+      await service.run();
+      service.applyCurlImport(parseCurl('curl https://other.test/[PLACEHOLDER]'));
       expect(service.template()).toBe('https://example.com/[PLACEHOLDER]');
     });
   });

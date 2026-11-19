@@ -16,7 +16,17 @@
   <!-- Inputs -->
   <section class="inputs">
     <div class="field">
-      <label for="rr-template">URL template</label>
+      <div class="label-row">
+        <label for="rr-template">URL template</label>
+        <p-button
+          label="Import from cURL"
+          icon="pi pi-file-import"
+          size="small"
+          [text]="true"
+          [disabled]="svc.running()"
+          (onClick)="openCurlImport()"
+        />
+      </div>
       <input
         id="rr-template"
         type="text"
@@ -234,6 +244,60 @@
       />
     </div>
   </section>
+
+  <p-dialog
+    header="Import from cURL"
+    [modal]="true"
+    [visible]="curlDialogVisible()"
+    (visibleChange)="curlDialogVisible.set($event)"
+    [style]="{ width: 'min(760px, 92vw)' }"
+    [draggable]="false"
+  >
+    <div class="curl-dialog">
+      <label for="rr-curl">Paste a curl command (for example Burp Suite's "Copy as curl command")</label>
+      <textarea
+        id="rr-curl"
+        pTextarea
+        rows="10"
+        class="mono full-width values-input"
+        spellcheck="false"
+        placeholder="curl -k -H 'Cookie: session=…' 'https://example.com/items/[PLACEHOLDER]'"
+        [ngModel]="curlText()"
+        (ngModelChange)="curlText.set($event)"
+      ></textarea>
+
+      @if (curlParse().error; as err) {
+        <p-message severity="error" size="small">{{ err }}</p-message>
+      }
+      @if (curlParse().ok; as imp) {
+        <div class="curl-preview">
+          <div><span class="muted">URL</span> <span class="mono break">{{ imp.url }}</span></div>
+          <div><span class="muted">Headers</span> {{ imp.headers.length }}</div>
+          <div>
+            <span class="muted">Follow redirects</span> {{ imp.options.followRedirects ? 'on' : 'off' }}
+            · <span class="muted">Accept invalid TLS</span> {{ imp.options.acceptInvalidCerts ? 'on' : 'unchanged' }}
+            @if (imp.options.timeoutSecs !== undefined) {
+              · <span class="muted">Timeout</span> {{ imp.options.timeoutSecs }} s
+            }
+          </div>
+        </div>
+        @for (w of imp.warnings; track $index) {
+          <p-message severity="warn" size="small">{{ w }}</p-message>
+        }
+        <small class="field-hint">Replaces the URL template and custom headers. Values are kept.</small>
+      }
+    </div>
+
+    <ng-template #footer>
+      <p-button label="Cancel" severity="secondary" [text]="true" (onClick)="curlDialogVisible.set(false)" />
+      <p-button
+        label="Import"
+        icon="pi pi-check"
+        [disabled]="!curlParse().ok || svc.running()"
+        (onClick)="confirmCurlImport()"
+      />
+    </ng-template>
+  </p-dialog>
 
   <!-- Results -->
   <section class="results">

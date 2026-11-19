@@ -1,0 +1,113 @@
+//! Unit tests for `models.rs`.
+//!
+//! Project rule: tests live in their own `<file>_tests.rs` file, never inline. See CLAUDE.md.
+
+use super::*;
+use serde_json::json;
+
+#[test]
+fn started_event_shape() {
+    let v = serde_json::to_value(RepeaterEvent::Started { index: 0 }).unwrap();
+    assert_eq!(v, json!({ "type": "started", "index": 0 }));
+}
+
+#[test]
+fn finished_event_shape() {
+    let result = RepeaterResult {
+        value: "a b".into(),
+        url: "http://h/a%20b".into(),
+        final_url: Some("http://h/a%20b".into()),
+        status: Some(200),
+        duration_ms: 12,
+        size_bytes: Some(2),
+        content_type: Some("text/plain".into()),
+        request_headers: vec![HeaderPair {
+            name: "User-Agent".into(),
+            value: "x".into(),
+        }],
+        response_headers: vec![],
+        body: Some("ok".into()),
+        is_binary: false,
+        truncated: false,
+        error: None,
+        cancelled: false,
+    };
+    let v = serde_json::to_value(RepeaterEvent::Finished { index: 3, result }).unwrap();
+    assert_eq!(
+        v,
+        json!({
+            "type": "finished",
+            "index": 3,
+            "result": {
+                "value": "a b",
+                "url": "http://h/a%20b",
+                "finalUrl": "http://h/a%20b",
+                "status": 200,
+                "durationMs": 12,
+                "sizeBytes": 2,
+                "contentType": "text/plain",
+                "requestHeaders": [{ "name": "User-Agent", "value": "x" }],
+                "responseHeaders": [],
+                "body": "ok",
+                "isBinary": false,
+                "truncated": false,
+                "error": null,
+                "cancelled": false
+            }
+        })
+    );
+}
+
+#[test]
+fn done_event_shape() {
+    let summary = RunSummary {
+        total: 3,
+        ok: 1,
+        errors: 1,
+        cancelled: 1,
+        duration_ms: 99,
+    };
+    let v = serde_json::to_value(RepeaterEvent::Done { summary }).unwrap();
+    assert_eq!(
+        v,
+        json!({
+            "type": "done",
+            "summary": { "total": 3, "ok": 1, "errors": 1, "cancelled": 1, "durationMs": 99 }
+        })
+    );
+}
+
+#[test]
+fn request_deserializes_from_camel_case() {
+    let req: RepeaterRequest = serde_json::from_value(json!({
+        "urlTemplate": "http://h/[PLACEHOLDER]",
+        "values": ["a", "b"],
+        "options": {
+            "concurrency": 2,
+            "delayMs": 100,
+            "timeoutSecs": 5,
+            "urlEncode": true,
+            "trimValues": false,
+            "skipEmpty": true,
+            "followRedirects": false,
+            "acceptInvalidCerts": true,
+            "headers": [{ "name": "X-A", "value": "1" }]
+        }
+    }))
+    .unwrap();
+    assert_eq!(req.url_template, "http://h/[PLACEHOLDER]");
+    assert_eq!(req.values, vec!["a", "b"]);
+    assert_eq!(req.options.concurrency, 2);
+    assert_eq!(req.options.delay_ms, 100);
+    assert_eq!(req.options.timeout_secs, 5);
+    assert!(!req.options.trim_values);
+    assert!(!req.options.follow_redirects);
+    assert!(req.options.accept_invalid_certs);
+    assert_eq!(
+        req.options.headers,
+        vec![HeaderPair {
+            name: "X-A".into(),
+            value: "1".into()
+        }]
+    );
+}

@@ -42,6 +42,35 @@
   width: 100%;
 }
 
+.label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.curl-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.curl-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.9rem;
+
+  .muted {
+    color: var(--p-text-muted-color);
+    margin-right: 0.25rem;
+  }
+
+  .break {
+    word-break: break-all;
+  }
+}
+
 .values-input {
   resize: vertical;
 }

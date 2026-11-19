@@ -27,6 +27,8 @@ pnpm test                    # Angular
 cd src-tauri && cargo test   # Rust (unit + wiremock integration tests)
 ```
 
+Tests always live in their own files, never inline: `foo.ts` → `foo.spec.ts`, and Rust `foo.rs` → `foo_tests.rs`, wired in with `#[cfg(test)] #[path = "foo_tests.rs"] mod tests;`. See [`CLAUDE.md`](./CLAUDE.md).
+
 ### If the first build fails
 
 The code was written without being able to download dependencies, so it has not been compiled yet. Likely first-run issues:

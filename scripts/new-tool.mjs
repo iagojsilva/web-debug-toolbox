@@ -141,14 +141,23 @@ pub fn ${n.snake}_ping() -> Result<String, AppError> {
     Ok("pong".to_string())
 }
 
+// Tests live in their own file (project rule, see CLAUDE.md).
 #[cfg(test)]
-mod tests {
-    use super::*;
+#[path = "mod_tests.rs"]
+mod tests;
+`;
+}
 
-    #[test]
-    fn ping_returns_pong() {
-        assert_eq!(${n.snake}_ping().ok().as_deref(), Some("pong"));
-    }
+function rustModTests(n) {
+  return `//! Unit tests for \`mod.rs\`.
+//!
+//! Project rule: tests live in their own \`<file>_tests.rs\` file, never inline. See CLAUDE.md.
+
+use super::*;
+
+#[test]
+fn ping_returns_pong() {
+    assert_eq!(${n.snake}_ping().ok().as_deref(), Some("pong"));
 }
 `;
 }
@@ -219,6 +228,7 @@ function main() {
 
   if (native) {
     write(path.join(rustDir, 'mod.rs'), rustMod(n));
+    write(path.join(rustDir, 'mod_tests.rs'), rustModTests(n));
     fs.writeFileSync(rustModsPath, newMods);
     fs.writeFileSync(libPath, newLib);
     modified.push(path.relative(ROOT, rustModsPath), path.relative(ROOT, libPath));

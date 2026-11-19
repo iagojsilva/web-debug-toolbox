@@ -1,7 +1,8 @@
-import { Component, computed, inject } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ButtonModule } from 'primeng/button';
 import { CheckboxModule } from 'primeng/checkbox';
+import { DialogModule } from 'primeng/dialog';
 import { InputNumberModule } from 'primeng/inputnumber';
 import { InputTextModule } from 'primeng/inputtext';
 import { MessageModule } from 'primeng/message';
@@ -15,6 +16,7 @@ import { TagModule } from 'primeng/tag';
 import { TextareaModule } from 'primeng/textarea';
 import { TooltipModule } from 'primeng/tooltip';
 import { TOOLS } from '../../core/tool-registry';
+import { CurlImport, CurlParseError, parseCurl } from './curl-import';
 import { formatElapsed, formatSize, mediaType, statusLabel, statusSeverity } from './format';
 import { RepeaterRow, ResultFilter } from './request-repeater.models';
 import { RequestRepeaterService } from './request-repeater.service';
@@ -31,6 +33,7 @@ const VIRTUAL_SCROLL_THRESHOLD = 200;
     FormsModule,
     ButtonModule,
     CheckboxModule,
+    DialogModule,
     InputNumberModule,
     InputTextModule,
     MessageModule,
@@ -100,6 +103,31 @@ export class RequestRepeaterComponent {
   onSelectionChange(row: RepeaterRow | RepeaterRow[] | null | undefined): void {
     const selected = Array.isArray(row) ? (row[0] ?? null) : (row ?? null);
     this.svc.select(selected ? selected.index : null);
+  }
+
+  // ---- Import from cURL dialog (transient UI state, not kept across navigation) ----
+  readonly curlDialogVisible = signal(false);
+  readonly curlText = signal('');
+  readonly curlParse = computed<{ ok: CurlImport | null; error: string | null }>(() => {
+    const text = this.curlText().trim();
+    if (text === '') return { ok: null, error: null };
+    try {
+      return { ok: parseCurl(text), error: null };
+    } catch (e) {
+      return { ok: null, error: e instanceof CurlParseError ? e.message : String(e) };
+    }
+  });
+
+  openCurlImport(): void {
+    this.curlText.set('');
+    this.curlDialogVisible.set(true);
+  }
+
+  confirmCurlImport(): void {
+    const parsed = this.curlParse().ok;
+    if (!parsed || this.svc.running()) return;
+    this.svc.applyCurlImport(parsed);
+    this.curlDialogVisible.set(false);
   }
 
   onFilterChange(value: ResultFilter | null): void {
