@@ -95,6 +95,19 @@
                 <pre class="mono body-pre">{{ prettyJson() }}</pre>
               }
               @case ('html') {
+                @if (stylesStatus(); as st) {
+                  <div class="styles-status" [class.has-failures]="st.failures.length > 0">
+                    <i [class]="st.loading ? 'pi pi-spin pi-spinner' : st.failures.length ? 'pi pi-exclamation-triangle' : 'pi pi-palette'"></i>
+                    {{ st.text }}
+                    @if (st.failures.length > 0) {
+                      <ul class="mono">
+                        @for (f of st.failures; track $index) {
+                          <li>{{ f }}</li>
+                        }
+                      </ul>
+                    }
+                  </div>
+                }
                 <iframe class="html-preview" sandbox="" title="HTML preview" [srcdoc]="srcdoc()"></iframe>
               }
               @default {

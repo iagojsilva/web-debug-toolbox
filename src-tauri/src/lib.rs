@@ -33,6 +33,7 @@ pub fn run() {
             app_core::settings::settings_set,
             tools::request_repeater::repeater_run,
             tools::request_repeater::repeater_cancel,
+            tools::request_repeater::repeater_fetch_stylesheets,
             // @commands-end
         ])
         .run(tauri::generate_context!());

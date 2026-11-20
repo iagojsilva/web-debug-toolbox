@@ -45,7 +45,15 @@ export function defaultView(result: BodyResult | null | undefined): BodyView {
   return availableViews(result)[0];
 }
 
-/** srcdoc for the sandboxed preview: the CSP meta is injected at the very start of the document. */
+/**
+ * srcdoc for the sandboxed preview: the CSP meta is injected at the very start of the document,
+ * right after the doctype when there is one (a meta before the doctype would put the preview in
+ * quirks mode and change how the page's CSS renders).
+ */
 export function buildSrcdoc(body: string): string {
+  const doctype = /^﻿?\s*<!doctype[^>]*>/i.exec(body);
+  if (doctype) {
+    return doctype[0] + CSP_META + body.slice(doctype[0].length);
+  }
   return CSP_META + body;
 }

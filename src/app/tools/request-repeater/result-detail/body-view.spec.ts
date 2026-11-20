@@ -31,4 +31,9 @@ describe('body view helpers', () => {
     expect(doc.startsWith(CSP_META)).toBeTrue();
     expect(CSP_META).toContain("default-src 'none'; style-src 'unsafe-inline'; img-src data:");
   });
+
+  it('keeps the doctype first so the preview is not in quirks mode', () => {
+    expect(buildSrcdoc('<!DOCTYPE html>\n<html></html>')).toBe('<!DOCTYPE html>' + CSP_META + '\n<html></html>');
+    expect(buildSrcdoc('  <!doctype HTML><p>x')).toBe('  <!doctype HTML>' + CSP_META + '<p>x');
+  });
 });

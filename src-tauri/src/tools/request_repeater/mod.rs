@@ -2,6 +2,7 @@
 
 pub mod models;
 pub mod runner;
+pub mod stylesheets;
 
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -15,6 +16,7 @@ use crate::app_core::http::{build_client, ClientOptions};
 use crate::app_core::settings::SettingsState;
 use crate::error::AppError;
 use models::{RepeaterEvent, RepeaterRequest};
+use stylesheets::{FetchedStylesheet, StylesheetRequest};
 
 type ActiveRun = Option<(String, CancellationToken)>;
 
@@ -102,6 +104,25 @@ pub fn repeater_cancel(run_id: String, state: State<'_, RepeaterState>) -> Resul
         }
     }
     Ok(())
+}
+
+/// Fetches the stylesheets linked from an HTML response, for the sandboxed HTML preview.
+/// Uses the app-wide proxy like every other request. Results come back in `req.urls` order.
+#[tauri::command]
+pub async fn repeater_fetch_stylesheets(
+    req: StylesheetRequest,
+    settings: State<'_, SettingsState>,
+) -> Result<Vec<FetchedStylesheet>, AppError> {
+    let urls = stylesheets::validate(&req)?;
+    let client = build_client(
+        &ClientOptions {
+            timeout: Duration::from_secs(10),
+            follow_redirects: true,
+            accept_invalid_certs: req.accept_invalid_certs,
+        },
+        &settings.snapshot(),
+    )?;
+    Ok(stylesheets::fetch_stylesheets(&client, urls, &req.headers).await)
 }
 
 #[cfg(test)]

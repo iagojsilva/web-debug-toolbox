@@ -53,6 +53,13 @@ export type RepeaterEvent =
   | { type: 'finished'; index: number; result: RepeaterResult }
   | { type: 'done'; summary: RunSummary };
 
+/** Mirrors `stylesheets::FetchedStylesheet` (returned by `repeater_fetch_stylesheets`). */
+export interface FetchedStylesheet {
+  url: string;
+  css: string | null; // @imports already inlined
+  error: string | null;
+}
+
 // ---- Frontend-only types ----
 
 export type RowStatus = 'pending' | 'running' | 'done';
