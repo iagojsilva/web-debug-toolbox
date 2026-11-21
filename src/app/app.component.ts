@@ -1,9 +1,10 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, effect, inject, signal } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
 import { ButtonModule } from 'primeng/button';
 import { TooltipModule } from 'primeng/tooltip';
 import { SettingsService } from './core/settings/settings.service';
 import { SidebarComponent } from './layout/sidebar/sidebar.component';
+import { browserStorage, loadSidebarVisible, saveSidebarVisible } from './layout/sidebar-state';
 
 @Component({
   selector: 'app-root',
@@ -14,8 +15,14 @@ import { SidebarComponent } from './layout/sidebar/sidebar.component';
 export class AppComponent implements OnInit {
   private readonly settings = inject(SettingsService);
 
-  /** The sidebar starts hidden; not saved across restarts. */
-  readonly sidebarVisible = signal(false);
+  private readonly storage = browserStorage();
+
+  /** Hidden on first launch; afterwards whatever it was when the app last closed. */
+  readonly sidebarVisible = signal(loadSidebarVisible(this.storage));
+
+  constructor() {
+    effect(() => saveSidebarVisible(this.storage, this.sidebarVisible()));
+  }
 
   ngOnInit(): void {
     void this.settings.load();

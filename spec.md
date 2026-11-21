@@ -109,7 +109,7 @@ web-debug-toolbox/
 
 ### 4.1 Layout
 - The window opens centered on its monitor, leaving 10% of the monitor's work area free on every side (80% × 80%), but never smaller than its minimum of 960×600 nor larger than the work area. It is created hidden and shown once sized, so it does not flash at another size. (Wayland compositors choose the position themselves; the size still applies.) 1280×800 in `tauri.conf.json` is only a fallback when no monitor is found. Title: `Web Debug Toolbox`.
-- **Left sidebar**, fixed at 240px, **hidden by default** (not remembered across restarts):
+- **Left sidebar**, fixed at 240px, **hidden on first launch**; whether it is shown is remembered across restarts (webview `localStorage`, key `wdt.sidebarVisible`, read synchronously so it does not flicker):
   - While hidden it takes no space; a **Show sidebar** button (`pi pi-bars`) floats in the top-left corner of the main area. A **Hide sidebar** button (`pi pi-angle-double-left`) next to the app name hides it again. Hiding keeps the search text.
   - App name at the top.
   - A search input (`p-iconfield` + `pInputText`). It filters the tools by `name`, `description` and `keywords`, case-insensitively.
