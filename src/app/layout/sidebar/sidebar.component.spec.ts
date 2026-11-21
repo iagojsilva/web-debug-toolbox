@@ -67,4 +67,13 @@ describe('SidebarComponent', () => {
     fixture.detectChanges();
     expect(fixture.debugElement.queryAll(By.css('[data-testid="tool-link"]')).length).toBe(1);
   });
+
+  it('emits hide when the hide button is clicked', () => {
+    const fixture = TestBed.createComponent(SidebarComponent);
+    fixture.detectChanges();
+    let hidden = 0;
+    fixture.componentInstance.hide.subscribe(() => hidden++);
+    fixture.nativeElement.querySelector('[data-testid="hide-sidebar"] button').click();
+    expect(hidden).toBe(1);
+  });
 });

@@ -16,3 +16,20 @@
   overflow: hidden;
   position: relative;
 }
+
+app-sidebar.hidden {
+  display: none;
+}
+
+// With the sidebar hidden, the show button floats in the top-left corner and the page is pushed
+// right just enough to clear it.
+.main.sidebar-hidden {
+  padding-left: 2.25rem;
+}
+
+:host ::ng-deep .sidebar-toggle {
+  position: absolute;
+  top: 1.2rem;
+  left: 0.35rem;
+  z-index: 2;
+}

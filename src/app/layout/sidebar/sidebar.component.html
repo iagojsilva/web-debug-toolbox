@@ -1,7 +1,19 @@
 <nav class="sidebar">
   <div class="brand">
     <i class="pi pi-wrench"></i>
-    <span>Web Debug Toolbox</span>
+    <span class="brand-name">Web Debug Toolbox</span>
+    <p-button
+      icon="pi pi-angle-double-left"
+      severity="secondary"
+      [text]="true"
+      size="small"
+      ariaLabel="Hide sidebar"
+      pTooltip="Hide sidebar"
+      tooltipPosition="right"
+      [showDelay]="400"
+      data-testid="hide-sidebar"
+      (onClick)="hide.emit()"
+    />
   </div>
 
   <div class="search">

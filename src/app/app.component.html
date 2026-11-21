@@ -1,6 +1,21 @@
 <div class="shell">
-  <app-sidebar />
-  <main class="main">
+  <!-- Hidden with CSS rather than removed, so the sidebar keeps its search text. -->
+  <app-sidebar [class.hidden]="!sidebarVisible()" (hide)="sidebarVisible.set(false)" />
+  <main class="main" [class.sidebar-hidden]="!sidebarVisible()">
+    @if (!sidebarVisible()) {
+      <p-button
+        styleClass="sidebar-toggle"
+        icon="pi pi-bars"
+        severity="secondary"
+        [text]="true"
+        ariaLabel="Show sidebar"
+        pTooltip="Show sidebar"
+        tooltipPosition="right"
+        [showDelay]="400"
+        data-testid="show-sidebar"
+        (onClick)="sidebarVisible.set(true)"
+      />
+    }
     <router-outlet />
   </main>
 </div>
