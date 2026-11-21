@@ -108,7 +108,7 @@ web-debug-toolbox/
 ## 4. Application Shell
 
 ### 4.1 Layout
-- The window's default size is 1280×800 and its minimum is 960×600. Title: `Web Debug Toolbox`.
+- The window opens centered on its monitor, leaving 10% of the monitor's work area free on every side (80% × 80%), but never smaller than its minimum of 960×600 nor larger than the work area. It is created hidden and shown once sized, so it does not flash at another size. (Wayland compositors choose the position themselves; the size still applies.) 1280×800 in `tauri.conf.json` is only a fallback when no monitor is found. Title: `Web Debug Toolbox`.
 - **Left sidebar**, fixed at 240px:
   - App name at the top.
   - A search input (`p-iconfield` + `pInputText`). It filters the tools by `name`, `description` and `keywords`, case-insensitively.

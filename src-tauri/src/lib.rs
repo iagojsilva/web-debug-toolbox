@@ -25,6 +25,9 @@ pub fn run() {
             let path = dir.join(SETTINGS_FILE);
             let settings = load_from(&path);
             app.manage(SettingsState::new(settings, path));
+            if let Some(window) = app.get_webview_window("main") {
+                app_core::window::place_and_show(&window);
+            }
             Ok(())
         })
         .manage(RepeaterState::default())
