@@ -2,6 +2,8 @@
 import {
   HeaderPair,
   HeaderRow,
+  HttpMethod,
+  MAX_BODY_BYTES,
   MAX_VALUES,
   PLACEHOLDER,
   RepeaterFormErrors,
@@ -49,6 +51,10 @@ function checkRange(
 
 export interface RepeaterFormInput {
   template: string;
+  /** GET when omitted. */
+  method?: HttpMethod;
+  /** POST body template (ignored for GET). */
+  body?: string;
   valueCount: number;
   options: RepeaterFormOptions;
   headers: ReadonlyArray<HeaderRow>;
@@ -59,10 +65,14 @@ export function validateRepeaterForm(input: RepeaterFormInput): RepeaterFormErro
   const errors: RepeaterFormErrors = { headers: {} };
 
   const template = input.template.trim();
+  const post = input.method === 'POST';
+  const body = post ? (input.body ?? '') : '';
   if (template === '') {
     errors.template = 'URL template is required';
-  } else if (!template.includes(PLACEHOLDER)) {
-    errors.template = `URL template must contain ${PLACEHOLDER}`;
+  } else if (!template.includes(PLACEHOLDER) && !body.includes(PLACEHOLDER)) {
+    errors.template = post
+      ? `URL template or body must contain ${PLACEHOLDER}`
+      : `URL template must contain ${PLACEHOLDER}`;
   } else {
     const sample = template.split(PLACEHOLDER).join('x');
     let ok = false;
@@ -75,6 +85,9 @@ export function validateRepeaterForm(input: RepeaterFormInput): RepeaterFormErro
     if (!ok) {
       errors.template = 'URL template must be an absolute http:// or https:// URL';
     }
+  }
+  if (post && new TextEncoder().encode(body).length > MAX_BODY_BYTES) {
+    errors.body = 'Request body must be at most 1 MiB';
   }
 
   if (input.valueCount === 0) {
@@ -109,6 +122,7 @@ export function validateRepeaterForm(input: RepeaterFormInput): RepeaterFormErro
 export function hasErrors(errors: RepeaterFormErrors): boolean {
   return (
     errors.template !== undefined ||
+    errors.body !== undefined ||
     errors.values !== undefined ||
     errors.concurrency !== undefined ||
     errors.delayMs !== undefined ||

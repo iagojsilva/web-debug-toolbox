@@ -8,7 +8,9 @@ import { RequestRepeaterService } from './request-repeater.service';
 function result(value: string, status: number | null, extra: Partial<RepeaterResult> = {}): RepeaterResult {
   return {
     value,
+    method: 'GET',
     url: `https://example.com/${value}`,
+    requestBody: null,
     finalUrl: `https://example.com/${value}`,
     status,
     durationMs: 10,
@@ -296,6 +298,75 @@ describe('RequestRepeaterService', () => {
       expect(service.summary()).toBeNull();
       expect(service.selectedIndex()).toBeNull();
       expect(service.template()).toBe('https://example.com/[PLACEHOLDER]');
+    });
+  });
+
+  describe('POST', () => {
+    it('sends the method and body template', async () => {
+      service.template.set('https://example.com/login');
+      service.method.set('POST');
+      service.bodyText.set('user=admin&pass=[PLACEHOLDER]');
+      service.valuesText.set('a');
+      expect(service.canRun()).toBeTrue();
+      await service.run();
+      const req = invoke.calls.all().find((c) => c.args[0] === 'repeater_run')!.args[1].req as RepeaterRequest;
+      expect(req.method).toBe('POST');
+      expect(req.bodyTemplate).toBe('user=admin&pass=[PLACEHOLDER]');
+      expect(req.urlTemplate).toBe('https://example.com/login');
+    });
+
+    it('accepts the placeholder in the body only, and requires it somewhere', () => {
+      service.template.set('https://example.com/login');
+      service.valuesText.set('a');
+      service.method.set('POST');
+      service.bodyText.set('static');
+      expect(service.errors().template).toBe('URL template or body must contain [PLACEHOLDER]');
+      service.bodyText.set('x=[PLACEHOLDER]');
+      expect(service.errors().template).toBeUndefined();
+      service.method.set('GET');
+      expect(service.errors().template).toBe('URL template must contain [PLACEHOLDER]');
+    });
+
+    it('does not send the body for GET or when empty', async () => {
+      service.template.set('https://example.com/[PLACEHOLDER]');
+      service.bodyText.set('leftover');
+      service.valuesText.set('a');
+      await service.run();
+      let req = invoke.calls.mostRecent().args[1].req as RepeaterRequest;
+      expect(req.method).toBe('GET');
+      expect(req.bodyTemplate).toBeNull();
+
+      onMessage!({ type: 'done', summary: { total: 1, ok: 0, errors: 0, cancelled: 0, durationMs: 1 } });
+      await Promise.resolve();
+      service.method.set('POST');
+      service.bodyText.set('');
+      await service.run();
+      req = invoke.calls.all().filter((c) => c.args[0] === 'repeater_run').pop()!.args[1].req as RepeaterRequest;
+      expect(req.method).toBe('POST');
+      expect(req.bodyTemplate).toBeNull();
+    });
+
+    it('rejects bodies over 1 MiB', () => {
+      service.method.set('POST');
+      service.bodyText.set('[PLACEHOLDER]' + 'x'.repeat(1_048_576));
+      expect(service.errors().body).toBe('Request body must be at most 1 MiB');
+    });
+
+    it('inserts the placeholder into the body', () => {
+      service.bodyText.set('a=&b=2');
+      const caret = service.insertPlaceholder(2, 2, 'body');
+      expect(service.bodyText()).toBe('a=[PLACEHOLDER]&b=2');
+      expect(caret).toBe(2 + '[PLACEHOLDER]'.length);
+      expect(service.template()).toBe('');
+    });
+
+    it('imports method and body from cURL', () => {
+      service.applyCurlImport(parseCurl(`curl -d 'u=[PLACEHOLDER]' https://x.test/login`));
+      expect(service.method()).toBe('POST');
+      expect(service.bodyText()).toBe('u=[PLACEHOLDER]');
+      service.applyCurlImport(parseCurl(`curl https://x.test/[PLACEHOLDER]`));
+      expect(service.method()).toBe('GET');
+      expect(service.bodyText()).toBe('');
     });
   });
 

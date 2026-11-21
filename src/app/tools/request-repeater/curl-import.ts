@@ -1,10 +1,14 @@
 // Parse a `curl` command line (bash syntax, e.g. Burp's "Copy as curl command") into Request
 // Repeater inputs. Pure functions, no Angular imports. Tests: curl-import.spec.ts.
-import { HeaderPair, PLACEHOLDER, RepeaterFormOptions } from './request-repeater.models';
+import { HeaderPair, HttpMethod, PLACEHOLDER, RepeaterFormOptions } from './request-repeater.models';
 
 export interface CurlImport {
   /** The request URL, used as the new URL template. */
   url: string;
+  /** GET, or POST when the command sends a body or asks for POST. */
+  method: HttpMethod;
+  /** Request body (POST only), or null. */
+  body: string | null;
   /** Headers to send, in command order (cookies merged into one `Cookie` header). */
   headers: HeaderPair[];
   /** Options the command sets. Options it doesn't mention are left out. */
@@ -304,17 +308,40 @@ const NO_EFFECT_FLAGS = new Set([
 /** Headers that the HTTP client must manage itself. */
 const DROPPED_HEADERS = new Set(['content-length', 'connection', 'transfer-encoding', 'keep-alive']);
 
-const DATA_OPTIONS = new Set([
-  '--data',
-  '--data-raw',
-  '--data-ascii',
-  '--data-binary',
-  '--data-urlencode',
-  '--json',
-  '--form',
-  '--form-string',
-  '--upload-file',
-]);
+/** Options whose value becomes (part of) the request body, joined with `&` like curl does. */
+const DATA_OPTIONS = new Set(['--data', '--data-raw', '--data-ascii', '--data-binary', '--data-urlencode', '--json']);
+
+/** Body options that can't be imported (multipart forms, file uploads). */
+const UNSUPPORTED_BODY_OPTIONS = new Set(['--form', '--form-string', '--upload-file']);
+
+/** curl's `--data-urlencode` encoding: everything except unreserved characters. */
+function curlUrlEncode(text: string): string {
+  return encodeURIComponent(text).replace(/[!'()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+}
+
+/**
+ * One `--data*` value as curl would send it, or null (with a warning) when it reads a file.
+ * `--data-raw` and `--json` never read files; the others do with a leading `@`.
+ */
+function dataPart(opt: string, value: string, warnings: string[]): string | null {
+  if (opt === '--data-urlencode') {
+    // Forms: "content", "=content", "name=content", "@file", "name@file".
+    const eq = value.indexOf('=');
+    const at = value.indexOf('@');
+    if (at >= 0 && (eq < 0 || at < eq)) {
+      warnings.push(`Body file in --data-urlencode "${value}" was ignored`);
+      return null;
+    }
+    if (eq < 0) return curlUrlEncode(value);
+    const name = value.slice(0, eq);
+    return (name === '' ? '' : name + '=') + curlUrlEncode(value.slice(eq + 1));
+  }
+  if (opt !== '--data-raw' && opt !== '--json' && value.startsWith('@')) {
+    warnings.push(`Body file ${value} was ignored (only inline data is imported)`);
+    return null;
+  }
+  return value;
+}
 
 function base64Utf8(text: string): string {
   let bin = '';
@@ -333,8 +360,8 @@ function urlAuthority(url: string): string | null {
 
 /**
  * Parses a `curl` command into Request Repeater inputs. Throws `CurlParseError` when the text is
- * not a curl command or has no URL. Anything that can't be represented (other methods, request
- * bodies, cookie files…) is skipped and reported in `warnings`.
+ * not a curl command or has no URL. Anything that can't be represented (methods other than GET and
+ * POST, multipart forms, files…) is skipped and reported in `warnings`.
  */
 export function parseCurl(command: string): CurlImport {
   const words = tokenizeShell(command.trim());
@@ -349,6 +376,7 @@ export function parseCurl(command: string): CurlImport {
   const cookies: string[] = [];
   const urls: string[] = [];
   const data: string[] = [];
+  let json = false;
   const options: Partial<RepeaterFormOptions> = {};
   const warnings: string[] = [];
   let method: string | null = null;
@@ -447,7 +475,12 @@ export function parseCurl(command: string): CurlImport {
         break;
       default:
         if (DATA_OPTIONS.has(opt)) {
-          data.push(needValue(opt, value));
+          const part = dataPart(opt, needValue(opt, value), warnings);
+          if (part !== null) data.push(part);
+          if (opt === '--json') json = true;
+        } else if (UNSUPPORTED_BODY_OPTIONS.has(opt)) {
+          needValue(opt, value);
+          warnings.push(`${opt} (multipart form or file upload) is not supported and was ignored`);
         } else if (!NO_EFFECT_FLAGS.has(opt)) {
           warnings.push(`Option ${opt} is not supported and was ignored`);
         }
@@ -508,7 +541,8 @@ export function parseCurl(command: string): CurlImport {
     throw new CurlParseError('Only http:// and https:// URLs are supported');
   }
 
-  // Body data: with -G curl moves it to the query string; otherwise it's a request body.
+  // Body data: with -G curl moves it to the query string; otherwise it's a request body (POST).
+  let body: string | null = null;
   if (data.length > 0) {
     if (getFlag) {
       const query = data.join('&');
@@ -516,13 +550,28 @@ export function parseCurl(command: string): CurlImport {
       const base = hashAt >= 0 ? url.slice(0, hashAt) : url;
       url = base + (base.includes('?') ? '&' : '?') + query;
     } else {
-      warnings.push('The request body (-d/--data/-F) was ignored: only GET requests are supported');
-      if (method === null) method = 'POST';
+      body = data.join('&');
     }
   }
 
-  if (method !== null && method !== 'GET') {
-    warnings.push(`The ${method} method was replaced by GET: only GET requests are supported`);
+  // curl sends POST when there is a body, unless -X says otherwise.
+  let finalMethod: HttpMethod = body !== null ? 'POST' : 'GET';
+  if (getFlag && method === null) finalMethod = 'GET';
+  if (method === 'GET' || method === 'POST') {
+    finalMethod = method;
+  } else if (method !== null) {
+    warnings.push(`The ${method} method is not supported and was replaced by ${finalMethod}`);
+  }
+  if (finalMethod === 'GET' && body !== null) {
+    warnings.push('The request body was ignored: GET requests are sent without a body');
+    body = null;
+  }
+
+  // --json implies these headers unless the command sets them.
+  if (json) {
+    const has = (n: string) => headers.some((h) => h.name.toLowerCase() === n);
+    if (!has('content-type')) headers.push({ name: 'Content-Type', value: 'application/json' });
+    if (!has('accept')) headers.push({ name: 'Accept', value: 'application/json' });
   }
 
   if (cookies.length > 0) {
@@ -553,9 +602,13 @@ export function parseCurl(command: string): CurlImport {
     }
   }
 
-  if (!url.includes(PLACEHOLDER)) {
-    warnings.push(`Put ${PLACEHOLDER} in the URL where each value should go`);
+  if (!url.includes(PLACEHOLDER) && !(body ?? '').includes(PLACEHOLDER)) {
+    warnings.push(
+      finalMethod === 'POST'
+        ? `Put ${PLACEHOLDER} in the URL or the body where each value should go`
+        : `Put ${PLACEHOLDER} in the URL where each value should go`,
+    );
   }
 
-  return { url, headers: finalHeaders, options, warnings };
+  return { url, method: finalMethod, body, headers: finalHeaders, options, warnings };
 }

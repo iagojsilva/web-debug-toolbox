@@ -112,21 +112,84 @@ describe('parseCurl', () => {
     expect(parseCurl('curl --max-time abc https://x.test/').options.timeoutSecs).toBeUndefined();
   });
 
-  it('warns that other methods and bodies are replaced by GET', () => {
-    const post = parseCurl(`curl -X POST -d 'a=1' https://x.test/[PLACEHOLDER]`);
-    expect(post.warnings.some((w) => w.includes('body'))).toBeTrue();
-    expect(post.warnings.some((w) => w.includes('POST'))).toBeTrue();
+  it('imports POST requests with their body', () => {
+    const post = parseCurl(`curl -X POST -d 'a=1' -d 'b=[PLACEHOLDER]' https://x.test/login`);
+    expect(post.method).toBe('POST');
+    expect(post.body).toBe('a=1&b=[PLACEHOLDER]');
+    expect(post.warnings).toEqual([]);
 
-    const implicitPost = parseCurl(`curl --data-raw 'a=1' https://x.test/[PLACEHOLDER]`);
-    expect(implicitPost.warnings.some((w) => w.includes('POST'))).toBeTrue();
+    const implicit = parseCurl(`curl --data-raw '@not-a-file' https://x.test/[PLACEHOLDER]`);
+    expect(implicit.method).toBe('POST');
+    expect(implicit.body).toBe('@not-a-file');
+
+    const noBody = parseCurl(`curl -X POST https://x.test/[PLACEHOLDER]`);
+    expect(noBody.method).toBe('POST');
+    expect(noBody.body).toBeNull();
+  });
+
+  it('imports a Burp POST request', () => {
+    const r = parseCurl(String.raw`curl -i -s -k -X $'POST' \
+    -H $'Host: x.test' -H $'Content-Type: application/x-www-form-urlencoded' -H $'Content-Length: 29' \
+    --data-binary $'username=admin&password=[PLACEHOLDER]' \
+    $'https://x.test/login'`);
+    expect(r.method).toBe('POST');
+    expect(r.body).toBe('username=admin&password=[PLACEHOLDER]');
+    expect(r.headers).toEqual([{ name: 'Content-Type', value: 'application/x-www-form-urlencoded' }]);
+    expect(r.warnings).toEqual(['The Content-Length header was dropped: the HTTP client sets it']);
+  });
+
+  it('encodes --data-urlencode like curl', () => {
+    const r = parseCurl(`curl --data-urlencode 'q=a b&c' --data-urlencode '=x/y' --data-urlencode 'plain!' https://x.test/[PLACEHOLDER]`);
+    expect(r.body).toBe('q=a%20b%26c&x%2Fy&plain%21');
+  });
+
+  it('sets JSON headers for --json unless given', () => {
+    const r = parseCurl(`curl --json '{"a":"[PLACEHOLDER]"}' https://x.test/api`);
+    expect(r.method).toBe('POST');
+    expect(r.body).toBe('{"a":"[PLACEHOLDER]"}');
+    expect(r.headers).toEqual([
+      { name: 'Content-Type', value: 'application/json' },
+      { name: 'Accept', value: 'application/json' },
+    ]);
+    expect(r.warnings).toEqual([]);
+
+    const own = parseCurl(`curl -H 'Accept: */*' --json '{}' https://x.test/[PLACEHOLDER]`);
+    expect(own.headers.map((h) => h.name)).toEqual(['Accept', 'Content-Type']);
+  });
+
+  it('warns about file bodies, multipart forms and other methods', () => {
+    const file = parseCurl(`curl -d @body.txt https://x.test/[PLACEHOLDER]`);
+    expect(file.body).toBeNull();
+    expect(file.warnings.some((w) => w.includes('body.txt'))).toBeTrue();
+
+    const form = parseCurl(`curl -F 'f=@x.png' https://x.test/[PLACEHOLDER]`);
+    expect(form.warnings.some((w) => w.includes('multipart'))).toBeTrue();
+
+    const put = parseCurl(`curl -X PUT -d 'a=1' https://x.test/[PLACEHOLDER]`);
+    expect(put.method).toBe('POST');
+    expect(put.warnings.some((w) => w.includes('PUT'))).toBeTrue();
+
+    const getWithBody = parseCurl(`curl -X GET -d 'a=1' https://x.test/[PLACEHOLDER]`);
+    expect(getWithBody.method).toBe('GET');
+    expect(getWithBody.body).toBeNull();
+    expect(getWithBody.warnings.some((w) => w.includes('body was ignored'))).toBeTrue();
 
     const head = parseCurl(`curl -I https://x.test/[PLACEHOLDER]`);
+    expect(head.method).toBe('GET');
     expect(head.warnings.some((w) => w.includes('HEAD'))).toBeTrue();
+  });
+
+  it('asks for the placeholder in the URL or the body for POST', () => {
+    const r = parseCurl(`curl -d 'a=1' https://x.test/`);
+    expect(r.warnings).toEqual(['Put [PLACEHOLDER] in the URL or the body where each value should go']);
+    expect(parseCurl(`curl -d 'a=[PLACEHOLDER]' https://x.test/`).warnings).toEqual([]);
   });
 
   it('moves data into the query string with -G', () => {
     const r = parseCurl(`curl -G -d 'a=1' --data 'b=[PLACEHOLDER]' 'https://x.test/p?z=0'`);
     expect(r.url).toBe('https://x.test/p?z=0&a=1&b=[PLACEHOLDER]');
+    expect(r.method).toBe('GET');
+    expect(r.body).toBeNull();
     expect(r.warnings).toEqual([]);
   });
 

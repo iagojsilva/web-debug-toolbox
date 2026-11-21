@@ -82,6 +82,11 @@
   }
 }
 
+:host ::ng-deep .method-select {
+  flex: 0 0 auto;
+  width: 6.5rem;
+}
+
 :host ::ng-deep .insert-placeholder {
   white-space: nowrap;
   font-size: 0.85rem;

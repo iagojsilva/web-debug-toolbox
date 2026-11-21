@@ -11,6 +11,8 @@ fn strings(v: &[&str]) -> Vec<String> {
 fn request(template: &str, values: &[&str]) -> RepeaterRequest {
     RepeaterRequest {
         url_template: template.to_string(),
+        method: HttpMethod::Get,
+        body_template: None,
         values: strings(values),
         options: RepeaterOptions::default(),
     }
@@ -124,12 +126,16 @@ fn prepares_encoded_urls_with_indexes() {
             PreparedRequest {
                 index: 0,
                 value: "a b/c".into(),
-                url: "http://h/a%20b%2Fc".into()
+                method: HttpMethod::Get,
+                url: "http://h/a%20b%2Fc".into(),
+                body: None,
             },
             PreparedRequest {
                 index: 1,
                 value: "d".into(),
-                url: "http://h/d".into()
+                method: HttpMethod::Get,
+                url: "http://h/d".into(),
+                body: None,
             },
         ]
     );
@@ -287,10 +293,13 @@ fn header_values_with_control_chars_fail() {
 
 #[test]
 fn default_user_agent_is_reported() {
-    let (map, sent) = build_headers(&[HeaderPair {
-        name: "X-A".into(),
-        value: "1".into(),
-    }]);
+    let (map, sent) = build_headers(
+        &[HeaderPair {
+            name: "X-A".into(),
+            value: "1".into(),
+        }],
+        None,
+    );
     assert_eq!(map.get("x-a").map(|v| v.as_bytes()), Some(&b"1"[..]));
     assert_eq!(
         sent,
@@ -309,10 +318,13 @@ fn default_user_agent_is_reported() {
 
 #[test]
 fn custom_user_agent_overrides_default_case_insensitively() {
-    let (map, sent) = build_headers(&[HeaderPair {
-        name: "user-agent".into(),
-        value: "mine".into(),
-    }]);
+    let (map, sent) = build_headers(
+        &[HeaderPair {
+            name: "user-agent".into(),
+            value: "mine".into(),
+        }],
+        None,
+    );
     assert_eq!(
         map.get(header::USER_AGENT).map(|v| v.as_bytes()),
         Some(&b"mine"[..])
@@ -328,20 +340,23 @@ fn custom_user_agent_overrides_default_case_insensitively() {
 
 #[test]
 fn duplicate_headers_are_all_sent() {
-    let (map, sent) = build_headers(&[
-        HeaderPair {
-            name: "X-A".into(),
-            value: "1".into(),
-        },
-        HeaderPair {
-            name: "x-a".into(),
-            value: "2".into(),
-        },
-        HeaderPair {
-            name: "".into(),
-            value: "ignored".into(),
-        },
-    ]);
+    let (map, sent) = build_headers(
+        &[
+            HeaderPair {
+                name: "X-A".into(),
+                value: "1".into(),
+            },
+            HeaderPair {
+                name: "x-a".into(),
+                value: "2".into(),
+            },
+            HeaderPair {
+                name: "".into(),
+                value: "ignored".into(),
+            },
+        ],
+        None,
+    );
     assert_eq!(map.get_all("x-a").iter().count(), 2);
     assert_eq!(sent.len(), 3); // two custom + default UA
 }
@@ -429,4 +444,113 @@ async fn run_with_no_requests_emits_done() {
     let events = events.lock().unwrap();
     assert_eq!(events.len(), 1);
     assert!(matches!(events[0], RepeaterEvent::Done { .. }));
+}
+
+// --- POST ---
+
+fn post(template: &str, body: Option<&str>, values: &[&str]) -> RepeaterRequest {
+    let mut req = request(template, values);
+    req.method = HttpMethod::Post;
+    req.body_template = body.map(str::to_string);
+    req
+}
+
+#[test]
+fn post_substitutes_in_body_and_url_encodes_form_values() {
+    let prepared = validate(&post(
+        "http://h/login",
+        Some("user=[PLACEHOLDER]&x=1"),
+        &["a b&c"],
+    ))
+    .unwrap();
+    assert_eq!(prepared[0].method, HttpMethod::Post);
+    assert_eq!(prepared[0].url, "http://h/login");
+    assert_eq!(prepared[0].body.as_deref(), Some("user=a%20b%26c&x=1"));
+}
+
+#[test]
+fn post_keeps_values_raw_in_non_form_bodies() {
+    let mut req = post("http://h/api", Some(r#"{"q":"[PLACEHOLDER]"}"#), &["a b/c"]);
+    req.options.headers = vec![HeaderPair {
+        name: "content-type".into(),
+        value: "application/json; charset=utf-8".into(),
+    }];
+    let prepared = validate(&req).unwrap();
+    assert_eq!(prepared[0].body.as_deref(), Some(r#"{"q":"a b/c"}"#));
+}
+
+#[test]
+fn post_body_values_raw_when_url_encoding_is_off() {
+    let mut req = post("http://h/", Some("v=[PLACEHOLDER]"), &["a b"]);
+    req.options.url_encode = false;
+    assert_eq!(validate(&req).unwrap()[0].body.as_deref(), Some("v=a b"));
+}
+
+#[test]
+fn form_content_type_detection() {
+    assert!(is_form_content_type("application/x-www-form-urlencoded"));
+    assert!(is_form_content_type(
+        " Application/X-WWW-Form-Urlencoded ; charset=UTF-8"
+    ));
+    assert!(!is_form_content_type("application/json"));
+    assert!(!is_form_content_type("multipart/form-data; boundary=x"));
+}
+
+#[test]
+fn placeholder_may_be_only_in_the_url_or_only_in_the_body() {
+    assert!(validate(&post("http://h/[PLACEHOLDER]", Some("static"), &["a"])).is_ok());
+    assert!(validate(&post("http://h/", Some("[PLACEHOLDER]"), &["a"])).is_ok());
+    assert!(validate(&post("http://h/[PLACEHOLDER]", None, &["a"])).is_ok());
+    let m = validation_message(validate(&post("http://h/", Some("static"), &["a"])));
+    assert_eq!(m, "URL template or body must contain [PLACEHOLDER]");
+}
+
+#[test]
+fn empty_post_body_sends_no_body() {
+    let prepared = validate(&post("http://h/[PLACEHOLDER]", Some(""), &["a"])).unwrap();
+    assert_eq!(prepared[0].body, None);
+}
+
+#[test]
+fn get_ignores_the_body_template() {
+    let mut req = request("http://h/", &["a"]);
+    req.body_template = Some("[PLACEHOLDER]".into());
+    let m = validation_message(validate(&req));
+    assert_eq!(m, "URL template must contain [PLACEHOLDER]");
+    req.url_template = "http://h/[PLACEHOLDER]".into();
+    assert_eq!(validate(&req).unwrap()[0].body, None);
+}
+
+#[test]
+fn oversized_body_template_fails() {
+    let big = format!("[PLACEHOLDER]{}", "x".repeat(MAX_BODY_TEMPLATE));
+    let m = validation_message(validate(&post("http://h/", Some(&big), &["a"])));
+    assert!(m.contains("1 MiB"), "{m}");
+}
+
+#[test]
+fn default_content_type_is_added_only_without_a_custom_one() {
+    let (map, sent) = build_headers(&[], Some(FORM_CONTENT_TYPE));
+    assert_eq!(
+        map.get(header::CONTENT_TYPE).map(|v| v.as_bytes()),
+        Some(FORM_CONTENT_TYPE.as_bytes())
+    );
+    assert!(sent
+        .iter()
+        .any(|h| h.name == "Content-Type" && h.value == FORM_CONTENT_TYPE));
+
+    let (map, sent) = build_headers(
+        &[HeaderPair {
+            name: "Content-Type".into(),
+            value: "application/json".into(),
+        }],
+        Some(FORM_CONTENT_TYPE),
+    );
+    assert_eq!(map.get_all(header::CONTENT_TYPE).iter().count(), 1);
+    assert_eq!(
+        sent.iter()
+            .filter(|h| h.name.eq_ignore_ascii_case("content-type"))
+            .count(),
+        1
+    );
 }

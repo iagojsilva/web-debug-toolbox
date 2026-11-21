@@ -75,7 +75,9 @@ async fn fetch_text(
     url: &Url,
     headers: &[(HeaderName, HeaderValue)],
 ) -> Result<String, String> {
-    let mut req = client.get(url.clone()).header("Accept", "text/css,*/*;q=0.1");
+    let mut req = client
+        .get(url.clone())
+        .header("Accept", "text/css,*/*;q=0.1");
     for (name, value) in headers {
         req = req.header(name.clone(), value.clone());
     }
@@ -157,7 +159,9 @@ fn parse_import(css: &str, start: usize) -> Option<ImportRule> {
     let b = css.as_bytes();
     let mut i = start + 7;
     // `@importfoo` is not an import rule.
-    if !b.get(i).is_some_and(|c| c.is_ascii_whitespace() || *c == b'"' || *c == b'\'' || *c == b'u' || *c == b'U') {
+    if !b.get(i).is_some_and(|c| {
+        c.is_ascii_whitespace() || *c == b'"' || *c == b'\'' || *c == b'u' || *c == b'U'
+    }) {
         return None;
     }
     while b.get(i).is_some_and(u8::is_ascii_whitespace) {
@@ -257,8 +261,16 @@ pub async fn fetch_stylesheets(
     join_all(urls.into_iter().map(|url| async move {
         let key = url.to_string();
         match fetch_with_imports(client, url, headers, 0).await {
-            Ok(css) => FetchedStylesheet { url: key, css: Some(css), error: None },
-            Err(e) => FetchedStylesheet { url: key, css: None, error: Some(e) },
+            Ok(css) => FetchedStylesheet {
+                url: key,
+                css: Some(css),
+                error: None,
+            },
+            Err(e) => FetchedStylesheet {
+                url: key,
+                css: None,
+                error: Some(e),
+            },
         }
     }))
     .await

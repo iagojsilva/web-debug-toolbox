@@ -4,9 +4,41 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "camelCase")]
 pub struct RepeaterRequest {
     pub url_template: String,
+    /// GET when absent.
+    #[serde(default)]
+    pub method: HttpMethod,
+    /// POST body; [PLACEHOLDER] is substituted like in the URL. Ignored for GET.
+    #[serde(default)]
+    pub body_template: Option<String>,
     /// Raw lines; the backend applies trim / skip-empty / encode.
     pub values: Vec<String>,
     pub options: RepeaterOptions,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum HttpMethod {
+    #[default]
+    Get,
+    Post,
+}
+
+impl HttpMethod {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            HttpMethod::Get => "GET",
+            HttpMethod::Post => "POST",
+        }
+    }
+}
+
+impl From<HttpMethod> for reqwest::Method {
+    fn from(m: HttpMethod) -> Self {
+        match m {
+            HttpMethod::Get => reqwest::Method::GET,
+            HttpMethod::Post => reqwest::Method::POST,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -46,6 +78,9 @@ pub struct HeaderPair {
     pub value: String,
 }
 
+// `Finished` carries a whole result; events are sent one at a time and dropped right after, so
+// the size difference between variants doesn't matter.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Serialize, Clone)]
 #[serde(
     tag = "type",
@@ -70,8 +105,12 @@ pub enum RepeaterEvent {
 pub struct RepeaterResult {
     /// Processed value before URL-encoding.
     pub value: String,
+    /// "GET" or "POST".
+    pub method: String,
     /// URL actually requested.
     pub url: String,
+    /// Body actually sent (POST), after substitution.
+    pub request_body: Option<String>,
     /// URL of the response, after redirects.
     pub final_url: Option<String>,
     pub status: Option<u16>,

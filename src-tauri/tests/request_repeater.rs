@@ -8,10 +8,11 @@ use tokio_util::sync::CancellationToken;
 use web_debug_toolbox_lib::app_core::http::{build_client, ClientOptions, USER_AGENT};
 use web_debug_toolbox_lib::app_core::settings::AppSettings;
 use web_debug_toolbox_lib::tools::request_repeater::models::{
-    HeaderPair, RepeaterEvent, RepeaterOptions, RepeaterRequest, RepeaterResult, RunSummary,
+    HeaderPair, HttpMethod, RepeaterEvent, RepeaterOptions, RepeaterRequest, RepeaterResult,
+    RunSummary,
 };
 use web_debug_toolbox_lib::tools::request_repeater::runner::{run, validate, BODY_CAP};
-use wiremock::matchers::{header, method, path};
+use wiremock::matchers::{body_string, header, method, path};
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
 type Events = Arc<Mutex<Vec<(Instant, RepeaterEvent)>>>;
@@ -19,6 +20,8 @@ type Events = Arc<Mutex<Vec<(Instant, RepeaterEvent)>>>;
 fn request(template: String, values: &[&str], options: RepeaterOptions) -> RepeaterRequest {
     RepeaterRequest {
         url_template: template,
+        method: Default::default(),
+        body_template: None,
         values: values.iter().map(|v| v.to_string()).collect(),
         options,
     }
@@ -536,4 +539,108 @@ async fn custom_user_agent_overrides_default() {
             value: "my-agent/1.0".into()
         }]
     );
+}
+
+// --- POST ---
+
+fn finished_results(events: &[(Instant, RepeaterEvent)]) -> Vec<RepeaterResult> {
+    let mut out: Vec<(usize, RepeaterResult)> = events
+        .iter()
+        .filter_map(|(_, e)| match e {
+            RepeaterEvent::Finished { index, result } => Some((*index, result.clone())),
+            _ => None,
+        })
+        .collect();
+    out.sort_by_key(|(i, _)| *i);
+    out.into_iter().map(|(_, r)| r).collect()
+}
+
+#[tokio::test]
+async fn post_sends_substituted_form_body_with_default_content_type() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/login"))
+        .and(header("content-type", "application/x-www-form-urlencoded"))
+        .and(body_string("user=admin&pass=a%20b"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("welcome"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/login"))
+        .respond_with(ResponseTemplate::new(401))
+        .mount(&server)
+        .await;
+
+    let mut req = request(
+        format!("{}/login", server.uri()),
+        &["a b", "wrong"],
+        RepeaterOptions::default(),
+    );
+    req.method = HttpMethod::Post;
+    req.body_template = Some("user=admin&pass=[PLACEHOLDER]".into());
+    let (summary, events) = run_to_end(req).await;
+    assert_eq!(summary.ok, 2);
+
+    let results = finished_results(&events);
+    assert_eq!(results[0].status, Some(200));
+    assert_eq!(results[0].method, "POST");
+    assert_eq!(
+        results[0].request_body.as_deref(),
+        Some("user=admin&pass=a%20b")
+    );
+    assert!(results[0]
+        .request_headers
+        .iter()
+        .any(|h| h.name == "Content-Type" && h.value == "application/x-www-form-urlencoded"));
+    assert_eq!(results[1].status, Some(401));
+    assert_eq!(
+        results[1].request_body.as_deref(),
+        Some("user=admin&pass=wrong")
+    );
+}
+
+#[tokio::test]
+async fn post_json_body_keeps_custom_content_type_and_raw_values() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/items/7"))
+        .and(header("content-type", "application/json"))
+        .and(body_string(r#"{"name":"a b/c"}"#))
+        .respond_with(ResponseTemplate::new(201))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let options = RepeaterOptions {
+        headers: vec![HeaderPair {
+            name: "Content-Type".into(),
+            value: "application/json".into(),
+        }],
+        ..RepeaterOptions::default()
+    };
+    let mut req = request(format!("{}/api/items/7", server.uri()), &["a b/c"], options);
+    req.method = HttpMethod::Post;
+    req.body_template = Some(r#"{"name":"[PLACEHOLDER]"}"#.into());
+    let (summary, events) = run_to_end(req).await;
+    assert_eq!(summary.ok, 1);
+    assert_eq!(finished_results(&events)[0].status, Some(201));
+}
+
+#[tokio::test]
+async fn get_results_report_the_method_and_no_body() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&server)
+        .await;
+    let req = request(
+        format!("{}/[PLACEHOLDER]", server.uri()),
+        &["a"],
+        RepeaterOptions::default(),
+    );
+    let (_, events) = run_to_end(req).await;
+    let r = &finished_results(&events)[0];
+    assert_eq!(r.method, "GET");
+    assert_eq!(r.request_body, None);
 }

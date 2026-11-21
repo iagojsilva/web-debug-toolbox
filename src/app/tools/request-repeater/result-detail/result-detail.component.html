@@ -13,7 +13,7 @@
 
       <p-tabpanels>
         <p-tabpanel value="request">
-          <div class="mono request-line">GET {{ r.url }}</div>
+          <div class="mono request-line">{{ r.method || 'GET' }} {{ r.url }}</div>
           @if (showFinalUrl()) {
             <div class="final-url">
               <span class="label">Final URL</span>
@@ -35,6 +35,10 @@
               }
             </tbody>
           </table>
+          @if (r.requestBody !== null && r.requestBody !== undefined) {
+            <h4>Request body</h4>
+            <pre class="mono body-pre wrap" data-testid="request-body">{{ r.requestBody }}</pre>
+          }
         </p-tabpanel>
 
         <p-tabpanel value="response">

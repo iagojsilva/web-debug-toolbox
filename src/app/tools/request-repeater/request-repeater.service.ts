@@ -12,6 +12,7 @@ import {
 } from './repeater-form';
 import {
   DEFAULT_FORM_OPTIONS,
+  HttpMethod,
   PLACEHOLDER,
   HeaderRow,
   RepeaterEvent,
@@ -55,6 +56,9 @@ export class RequestRepeaterService {
 
   // ---- Form state ----
   readonly template = signal('');
+  readonly method = signal<HttpMethod>('GET');
+  /** POST body template; kept while GET is selected, but not sent. */
+  readonly bodyText = signal('');
   readonly valuesText = signal('');
   readonly options = signal<RepeaterFormOptions>({ ...DEFAULT_FORM_OPTIONS });
   readonly headers = signal<HeaderRow[]>([]);
@@ -89,6 +93,8 @@ export class RequestRepeaterService {
   readonly errors = computed<RepeaterFormErrors>(() =>
     validateRepeaterForm({
       template: this.template(),
+      method: this.method(),
+      body: this.bodyText(),
       valueCount: this.valueCount(),
       options: this.options(),
       headers: this.headers(),
@@ -169,20 +175,23 @@ export class RequestRepeaterService {
       return;
     }
     this.template.set(imp.url);
+    this.method.set(imp.method);
+    this.bodyText.set(imp.body ?? '');
     this.headers.set(imp.headers.map((h) => ({ id: this.nextHeaderId++, name: h.name, value: h.value })));
     this.patchOptions(imp.options);
   }
 
   /**
-   * Replaces the template text between `start` and `end` (the input's selection) with
-   * [PLACEHOLDER]; with no selection known, appends it. Returns the caret position just after the
-   * inserted placeholder.
+   * Replaces the text between `start` and `end` (the input's selection) of the URL template or the
+   * body with [PLACEHOLDER]; with no selection known, appends it. Returns the caret position just
+   * after the inserted placeholder.
    */
-  insertPlaceholder(start: number | null, end: number | null): number {
-    const text = this.template();
+  insertPlaceholder(start: number | null, end: number | null, field: 'template' | 'body' = 'template'): number {
+    const target = field === 'body' ? this.bodyText : this.template;
+    const text = target();
     const from = start === null ? text.length : Math.max(0, Math.min(start, text.length));
     const to = end === null ? from : Math.max(from, Math.min(end, text.length));
-    this.template.set(text.slice(0, from) + PLACEHOLDER + text.slice(to));
+    target.set(text.slice(0, from) + PLACEHOLDER + text.slice(to));
     return from + PLACEHOLDER.length;
   }
 
@@ -216,6 +225,8 @@ export class RequestRepeaterService {
 
     const request: RepeaterRequest = {
       urlTemplate: this.template().trim(),
+      method: this.method(),
+      bodyTemplate: this.method() === 'POST' && this.bodyText() !== '' ? this.bodyText() : null,
       values: splitLines(this.valuesText()),
       options: {
         concurrency: o.concurrency ?? 5,

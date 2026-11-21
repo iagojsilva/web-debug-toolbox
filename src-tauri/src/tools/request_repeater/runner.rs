@@ -13,7 +13,8 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 
 use super::models::{
-    HeaderPair, RepeaterEvent, RepeaterOptions, RepeaterRequest, RepeaterResult, RunSummary,
+    HeaderPair, HttpMethod, RepeaterEvent, RepeaterOptions, RepeaterRequest, RepeaterResult,
+    RunSummary,
 };
 use crate::app_core::http::USER_AGENT as DEFAULT_USER_AGENT;
 use crate::error::{error_chain, AppError};
@@ -21,6 +22,10 @@ use crate::error::{error_chain, AppError};
 pub const MAX_VALUES: usize = 1000;
 pub const BODY_CAP: usize = 1_048_576;
 pub const PLACEHOLDER: &str = "[PLACEHOLDER]";
+/// Largest accepted body template.
+pub const MAX_BODY_TEMPLATE: usize = 1_048_576;
+/// Content-Type sent with a POST body when no Content-Type header is set (as curl -d does).
+pub const FORM_CONTENT_TYPE: &str = "application/x-www-form-urlencoded";
 
 pub const MIN_CONCURRENCY: usize = 1;
 pub const MAX_CONCURRENCY: usize = 50;
@@ -45,8 +50,11 @@ pub struct PreparedRequest {
     pub index: usize,
     /// Processed value, before URL-encoding.
     pub value: String,
+    pub method: HttpMethod,
     /// Final URL to request.
     pub url: String,
+    /// Body to send (POST with a non-empty body template), after substitution.
+    pub body: Option<String>,
 }
 
 type Sink = Arc<dyn Fn(RepeaterEvent) + Send + Sync>;
@@ -119,10 +127,30 @@ fn parse_header(pair: &HeaderPair) -> Result<Option<(HeaderName, HeaderValue)>, 
     Ok(Some((header_name, header_value)))
 }
 
+/// The Content-Type set by the custom headers (first one wins), if any.
+fn custom_content_type(pairs: &[HeaderPair]) -> Option<&str> {
+    pairs
+        .iter()
+        .find(|p| p.name.trim().eq_ignore_ascii_case("content-type"))
+        .map(|p| p.value.as_str())
+}
+
+/// Whether a body of this Content-Type is form data (`a=1&b=2`), where values get URL-encoded.
+pub fn is_form_content_type(content_type: &str) -> bool {
+    content_type
+        .split(';')
+        .next()
+        .is_some_and(|mime| mime.trim().eq_ignore_ascii_case(FORM_CONTENT_TYPE))
+}
+
 /// Builds the header map to attach to each request, and the list of headers
-/// reported as sent (custom headers plus the User-Agent actually used).
+/// reported as sent (custom headers plus the User-Agent actually used, and
+/// `default_content_type` when given and no Content-Type header is set).
 /// Invalid rows are skipped (they are rejected earlier by [`validate`]).
-fn build_headers(pairs: &[HeaderPair]) -> (HeaderMap, Vec<HeaderPair>) {
+fn build_headers(
+    pairs: &[HeaderPair],
+    default_content_type: Option<&str>,
+) -> (HeaderMap, Vec<HeaderPair>) {
     let mut map = HeaderMap::new();
     let mut sent = Vec::new();
     let mut has_user_agent = false;
@@ -136,6 +164,17 @@ fn build_headers(pairs: &[HeaderPair]) -> (HeaderMap, Vec<HeaderPair>) {
                 name: pair.name.trim().to_string(),
                 value: pair.value.clone(),
             });
+        }
+    }
+    if let Some(ct) = default_content_type {
+        if !map.contains_key(header::CONTENT_TYPE) {
+            if let Ok(value) = HeaderValue::from_str(ct) {
+                map.insert(header::CONTENT_TYPE, value);
+                sent.push(HeaderPair {
+                    name: "Content-Type".to_string(),
+                    value: ct.to_string(),
+                });
+            }
         }
     }
     if !has_user_agent {
@@ -153,10 +192,19 @@ pub fn validate(req: &RepeaterRequest) -> Result<Vec<PreparedRequest>, AppError>
     if template.is_empty() {
         return Err(AppError::validation("URL template is required"));
     }
-    if !template.contains(PLACEHOLDER) {
-        return Err(AppError::Validation(format!(
-            "URL template must contain {PLACEHOLDER}"
-        )));
+    let body_template = match req.method {
+        HttpMethod::Get => None,
+        HttpMethod::Post => req.body_template.as_deref().filter(|b| !b.is_empty()),
+    };
+    if body_template.is_some_and(|b| b.len() > MAX_BODY_TEMPLATE) {
+        return Err(AppError::validation("Request body must be at most 1 MiB"));
+    }
+    let in_body = body_template.is_some_and(|b| b.contains(PLACEHOLDER));
+    if !template.contains(PLACEHOLDER) && !in_body {
+        return Err(AppError::Validation(match req.method {
+            HttpMethod::Get => format!("URL template must contain {PLACEHOLDER}"),
+            HttpMethod::Post => format!("URL template or body must contain {PLACEHOLDER}"),
+        }));
     }
     let not_absolute =
         || AppError::validation("URL template must be an absolute http:// or https:// URL");
@@ -183,16 +231,27 @@ pub fn validate(req: &RepeaterRequest) -> Result<Vec<PreparedRequest>, AppError>
     }
 
     let url_encode = req.options.url_encode;
+    // In a body, values are URL-encoded only for form data; JSON, XML etc. get them as-is.
+    let encode_in_body = url_encode
+        && body_template.is_some()
+        && is_form_content_type(
+            custom_content_type(&req.options.headers).unwrap_or(FORM_CONTENT_TYPE),
+        );
     Ok(values
         .into_iter()
         .enumerate()
         .map(|(index, value)| {
-            let url = if url_encode {
-                substitute(template, &encode_value(&value))
-            } else {
-                substitute(template, &value)
-            };
-            PreparedRequest { index, value, url }
+            let encoded = encode_value(&value);
+            let url = substitute(template, if url_encode { &encoded } else { &value });
+            let body = body_template
+                .map(|b| substitute(b, if encode_in_body { &encoded } else { &value }));
+            PreparedRequest {
+                index,
+                value,
+                method: req.method,
+                url,
+                body,
+            }
         })
         .collect())
 }
@@ -232,7 +291,9 @@ fn elapsed_ms(since: Instant) -> u64 {
 fn base_result(req: &PreparedRequest, request_headers: Vec<HeaderPair>) -> RepeaterResult {
     RepeaterResult {
         value: req.value.clone(),
+        method: req.method.as_str().to_string(),
         url: req.url.clone(),
+        request_body: req.body.clone(),
         request_headers,
         ..RepeaterResult::default()
     }
@@ -332,7 +393,7 @@ fn finish(tracker: &Tracker, sink: &Sink, pos: usize, index: usize, result: Repe
 // Execution
 // ---------------------------------------------------------------------------
 
-/// Sends one GET and reads the body (keeping at most [`BODY_CAP`] bytes).
+/// Sends one request and reads the response body (keeping at most [`BODY_CAP`] bytes).
 async fn execute(
     client: &reqwest::Client,
     req: &PreparedRequest,
@@ -343,12 +404,13 @@ async fn execute(
 ) -> RepeaterResult {
     let mut result = base_result(req, sent_headers.to_vec());
 
-    let mut response = match client
-        .get(req.url.as_str())
-        .headers(headers.clone())
-        .send()
-        .await
-    {
+    let mut builder = client
+        .request(req.method.into(), req.url.as_str())
+        .headers(headers.clone());
+    if let Some(body) = &req.body {
+        builder = builder.body(body.clone());
+    }
+    let mut response = match builder.send().await {
         Ok(response) => response,
         Err(e) => {
             result.error = Some(describe_error(&e, timeout_secs));
@@ -429,7 +491,9 @@ where
     let concurrency = opts.concurrency.clamp(MIN_CONCURRENCY, MAX_CONCURRENCY);
     let delay = Duration::from_millis(opts.delay_ms.min(MAX_DELAY_MS));
     let timeout_secs = opts.timeout_secs;
-    let (header_map, sent_headers) = build_headers(&opts.headers);
+    let has_body = prepared.iter().any(|p| p.body.is_some());
+    let (header_map, sent_headers) =
+        build_headers(&opts.headers, has_body.then_some(FORM_CONTENT_TYPE));
     let header_map = Arc::new(header_map);
     let sent_headers = Arc::new(sent_headers);
 

@@ -20,7 +20,11 @@ pub struct Rect {
 /// Window rectangle for a monitor work area: 10% margin per side, centered. The minimum size
 /// (scaled to physical pixels) wins over the margin, but the window never exceeds the work area.
 pub fn default_geometry(work_area: Rect, scale_factor: f64) -> Rect {
-    let scale = if scale_factor.is_finite() && scale_factor > 0.0 { scale_factor } else { 1.0 };
+    let scale = if scale_factor.is_finite() && scale_factor > 0.0 {
+        scale_factor
+    } else {
+        1.0
+    };
     let fit = |avail: u32, min_logical: f64| -> u32 {
         let wanted = (f64::from(avail) * (1.0 - 2.0 * MARGIN_FRACTION)).round() as u32;
         let min = (min_logical * scale).round() as u32;
@@ -46,11 +50,21 @@ pub fn place_and_show<R: Runtime>(window: &WebviewWindow<R>) {
         .flatten()
         .or_else(|| window.primary_monitor().ok().flatten())
         // Wayland: a hidden window has no current monitor and there is no primary one.
-        .or_else(|| window.available_monitors().ok().and_then(|m| m.into_iter().next()));
+        .or_else(|| {
+            window
+                .available_monitors()
+                .ok()
+                .and_then(|m| m.into_iter().next())
+        });
     if let Some(m) = monitor {
         let wa = m.work_area();
         let rect = default_geometry(
-            Rect { x: wa.position.x, y: wa.position.y, width: wa.size.width, height: wa.size.height },
+            Rect {
+                x: wa.position.x,
+                y: wa.position.y,
+                width: wa.size.width,
+                height: wa.size.height,
+            },
             m.scale_factor(),
         );
         if let Err(e) = window.set_size(PhysicalSize::new(rect.width, rect.height)) {

@@ -28,6 +28,15 @@
         />
       </div>
       <div class="template-row">
+        <p-select
+          inputId="rr-method"
+          [options]="methodOptions"
+          [ngModel]="svc.method()"
+          (ngModelChange)="svc.method.set($event)"
+          styleClass="method-select mono"
+          ariaLabel="HTTP method"
+          data-testid="method-select"
+        />
         <input
           #templateInput
           id="rr-template"
@@ -51,15 +60,57 @@
           pTooltip="Insert [PLACEHOLDER] at the cursor (replaces the selected text)"
           tooltipPosition="top"
           [showDelay]="400"
-          (onClick)="insertPlaceholder(templateInput)"
+          (onClick)="insertPlaceholder(templateInput, 'template')"
         />
       </div>
       @if (templateError(); as err) {
         <small class="field-error">{{ err }}</small>
       } @else {
-        <small class="field-hint">Every occurrence of [PLACEHOLDER] is replaced by the value.</small>
+        <small class="field-hint">
+          Every occurrence of [PLACEHOLDER] is replaced by the value{{ svc.method() === 'POST' ? ', in the URL and the body' : '' }}.
+        </small>
       }
     </div>
+
+    @if (svc.method() === 'POST') {
+      <div class="field">
+        <div class="label-row">
+          <label for="rr-body">Body</label>
+          <p-button
+            label="[PLACEHOLDER]"
+            icon="pi pi-plus"
+            severity="secondary"
+            [outlined]="true"
+            size="small"
+            styleClass="mono insert-placeholder"
+            pTooltip="Insert [PLACEHOLDER] at the cursor (replaces the selected text)"
+            tooltipPosition="top"
+            [showDelay]="400"
+            data-testid="insert-placeholder-body"
+            (onClick)="insertPlaceholder(bodyInput, 'body')"
+          />
+        </div>
+        <textarea
+          #bodyInput
+          id="rr-body"
+          pTextarea
+          rows="6"
+          class="mono full-width values-input"
+          spellcheck="false"
+          placeholder="username=admin&password=[PLACEHOLDER]"
+          [ngModel]="svc.bodyText()"
+          (ngModelChange)="svc.bodyText.set($event)"
+          (focus)="bodyTouched = true"
+          [attr.aria-invalid]="svc.errors().body !== undefined"
+          data-testid="body-input"
+        ></textarea>
+        @if (svc.errors().body; as err) {
+          <small class="field-error">{{ err }}</small>
+        } @else {
+          <small class="field-hint">{{ bodyHint() }}</small>
+        }
+      </div>
+    }
 
     <div class="field">
       <label for="rr-values">Values (one per line)</label>
@@ -297,7 +348,13 @@
       }
       @if (curlParse().ok; as imp) {
         <div class="curl-preview">
-          <div><span class="muted">URL</span> <span class="mono break">{{ imp.url }}</span></div>
+          <div>
+            <span class="muted">Request</span>
+            <span class="mono break">{{ imp.method }} {{ imp.url }}</span>
+          </div>
+          @if (imp.body !== null) {
+            <div><span class="muted">Body</span> <span class="mono break">{{ imp.body }}</span></div>
+          }
           <div><span class="muted">Headers</span> {{ imp.headers.length }}</div>
           <div>
             <span class="muted">Follow redirects</span> {{ imp.options.followRedirects ? 'on' : 'off' }}
@@ -310,7 +367,7 @@
         @for (w of imp.warnings; track $index) {
           <p-message severity="warn" size="small">{{ w }}</p-message>
         }
-        <small class="field-hint">Replaces the URL template and custom headers. Values are kept.</small>
+        <small class="field-hint">Replaces the method, URL template, body and custom headers. Values are kept.</small>
       }
     </div>
 

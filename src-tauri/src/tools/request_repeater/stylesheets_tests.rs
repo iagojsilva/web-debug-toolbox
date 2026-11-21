@@ -53,7 +53,8 @@ body { color: red }"#;
 
 #[test]
 fn ignores_imports_in_comments_and_strings() {
-    let css = r#"/* @import "no.css"; */ a::before { content: "@import 'no2.css';" } @importx "no3";"#;
+    let css =
+        r#"/* @import "no.css"; */ a::before { content: "@import 'no2.css';" } @importx "no3";"#;
     assert!(find_imports(css).is_empty());
 }
 
@@ -75,9 +76,18 @@ fn wraps_media_conditions_only() {
 #[test]
 fn header_list_skips_invalid_headers() {
     let headers = vec![
-        HeaderPair { name: "Cookie".into(), value: "a=1".into() },
-        HeaderPair { name: "bad name".into(), value: "x".into() },
-        HeaderPair { name: "X-Bad-Value".into(), value: "a\nb".into() },
+        HeaderPair {
+            name: "Cookie".into(),
+            value: "a=1".into(),
+        },
+        HeaderPair {
+            name: "bad name".into(),
+            value: "x".into(),
+        },
+        HeaderPair {
+            name: "X-Bad-Value".into(),
+            value: "a\nb".into(),
+        },
     ];
     let list = header_list(&headers);
     assert_eq!(list.len(), 1);

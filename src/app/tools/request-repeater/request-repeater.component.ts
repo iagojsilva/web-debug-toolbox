@@ -9,6 +9,7 @@ import { MessageModule } from 'primeng/message';
 import { PanelModule } from 'primeng/panel';
 import { ProgressBarModule } from 'primeng/progressbar';
 import { ProgressSpinnerModule } from 'primeng/progressspinner';
+import { SelectModule } from 'primeng/select';
 import { SelectButtonModule } from 'primeng/selectbutton';
 import { SplitterModule } from 'primeng/splitter';
 import { TableModule } from 'primeng/table';
@@ -18,7 +19,7 @@ import { TooltipModule } from 'primeng/tooltip';
 import { TOOLS } from '../../core/tool-registry';
 import { CurlImport, CurlParseError, parseCurl } from './curl-import';
 import { formatElapsed, formatSize, mediaType, statusLabel, statusSeverity } from './format';
-import { RepeaterRow, ResultFilter } from './request-repeater.models';
+import { FORM_CONTENT_TYPE, HTTP_METHODS, HttpMethod, RepeaterRow, ResultFilter } from './request-repeater.models';
 import { RequestRepeaterService } from './request-repeater.service';
 import { ResultDetailComponent } from './result-detail/result-detail.component';
 
@@ -40,6 +41,7 @@ const VIRTUAL_SCROLL_THRESHOLD = 200;
     PanelModule,
     ProgressBarModule,
     ProgressSpinnerModule,
+    SelectModule,
     SelectButtonModule,
     SplitterModule,
     TableModule,
@@ -57,7 +59,7 @@ export class RequestRepeaterComponent {
   readonly tool = TOOLS.find((t) => t.id === TOOL_ID);
   readonly toolName = this.tool?.name ?? 'Request Repeater';
   readonly toolDescription =
-    this.tool?.description ?? 'Send a GET request for each value substituted into a URL template';
+    this.tool?.description ?? 'Send a GET or POST request for each value substituted into a URL template';
 
   // Mutable array type: p-selectbutton's `options` input is typed `any[]`, and a ReadonlyArray is
   // not assignable to it under strictTemplates.
@@ -130,14 +132,32 @@ export class RequestRepeaterComponent {
     this.curlDialogVisible.set(false);
   }
 
-  // ---- URL template: insert [PLACEHOLDER] at the cursor ----
-  /** Whether the template input has had focus, so its selection reflects where the user was. */
-  templateTouched = false;
+  // Mutable array: p-select's `options` input is typed `any[]`.
+  readonly methodOptions: HttpMethod[] = [...HTTP_METHODS];
 
-  insertPlaceholder(input: HTMLInputElement): void {
-    const caret = this.templateTouched
-      ? this.svc.insertPlaceholder(input.selectionStart, input.selectionEnd)
-      : this.svc.insertPlaceholder(null, null);
+  /** Explains how values are put into the body, for the Content-Type that will be sent. */
+  readonly bodyHint = computed(() => {
+    const ct = this.svc.headers().find((h) => h.name.trim().toLowerCase() === 'content-type')?.value.trim();
+    const isForm = (ct ?? FORM_CONTENT_TYPE).split(';')[0].trim().toLowerCase() === FORM_CONTENT_TYPE;
+    const sent = ct ? `Content-Type: ${ct} (custom header)` : `Content-Type: ${FORM_CONTENT_TYPE} (default; add a header to change it)`;
+    const how = isForm
+      ? this.svc.options().urlEncode
+        ? 'values are URL-encoded'
+        : 'values are inserted as-is (URL-encoding is off)'
+      : 'values are inserted as-is';
+    return `${sent} — ${how}.`;
+  });
+
+  // ---- Insert [PLACEHOLDER] at the cursor (URL template or body) ----
+  /** Whether each input has had focus, so its selection reflects where the user was. */
+  templateTouched = false;
+  bodyTouched = false;
+
+  insertPlaceholder(input: HTMLInputElement | HTMLTextAreaElement, field: 'template' | 'body'): void {
+    const touched = field === 'body' ? this.bodyTouched : this.templateTouched;
+    const caret = touched
+      ? this.svc.insertPlaceholder(input.selectionStart, input.selectionEnd, field)
+      : this.svc.insertPlaceholder(null, null, field);
     // ngModel writes the new value on the next change detection; place the caret after that.
     setTimeout(() => {
       input.focus();

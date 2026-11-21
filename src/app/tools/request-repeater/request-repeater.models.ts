@@ -17,15 +17,23 @@ export interface RepeaterOptions {
   headers: HeaderPair[];
 }
 
+export type HttpMethod = 'GET' | 'POST';
+export const HTTP_METHODS: readonly HttpMethod[] = ['GET', 'POST'];
+
 export interface RepeaterRequest {
   urlTemplate: string;
+  method: HttpMethod;
+  /** POST body with [PLACEHOLDER]s; null for GET or an empty body. */
+  bodyTemplate: string | null;
   values: string[]; // raw lines; backend applies trim/skip/encode
   options: RepeaterOptions;
 }
 
 export interface RepeaterResult {
   value: string; // processed value before URL-encoding
+  method: string; // "GET" | "POST"
   url: string; // URL actually requested
+  requestBody: string | null; // body actually sent (POST), after substitution
   finalUrl: string | null; // after redirects
   status: number | null;
   durationMs: number; // dispatch -> body fully read
@@ -93,6 +101,7 @@ export interface HeaderRow {
 
 export interface RepeaterFormErrors {
   template?: string;
+  body?: string;
   values?: string;
   concurrency?: string;
   delayMs?: string;
@@ -116,3 +125,7 @@ export const DEFAULT_FORM_OPTIONS: RepeaterFormOptions = {
 
 export const PLACEHOLDER = '[PLACEHOLDER]';
 export const MAX_VALUES = 1000;
+/** Largest POST body template, in UTF-8 bytes (same limit as the backend). */
+export const MAX_BODY_BYTES = 1_048_576;
+/** Content-Type the backend sends with a POST body when no Content-Type header is set. */
+export const FORM_CONTENT_TYPE = 'application/x-www-form-urlencoded';

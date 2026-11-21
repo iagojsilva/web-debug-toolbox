@@ -1,7 +1,12 @@
 use super::*;
 
 fn area(x: i32, y: i32, width: u32, height: u32) -> Rect {
-    Rect { x, y, width, height }
+    Rect {
+        x,
+        y,
+        width,
+        height,
+    }
 }
 
 #[test]
@@ -41,6 +46,12 @@ fn never_exceeds_a_small_work_area() {
 
 #[test]
 fn bad_scale_factor_falls_back_to_one() {
-    assert_eq!(default_geometry(area(0, 0, 1920, 1080), f64::NAN), default_geometry(area(0, 0, 1920, 1080), 1.0));
-    assert_eq!(default_geometry(area(0, 0, 1920, 1080), 0.0), default_geometry(area(0, 0, 1920, 1080), 1.0));
+    assert_eq!(
+        default_geometry(area(0, 0, 1920, 1080), f64::NAN),
+        default_geometry(area(0, 0, 1920, 1080), 1.0)
+    );
+    assert_eq!(
+        default_geometry(area(0, 0, 1920, 1080), 0.0),
+        default_geometry(area(0, 0, 1920, 1080), 1.0)
+    );
 }
