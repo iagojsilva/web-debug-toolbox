@@ -3,6 +3,7 @@ import {
   HeaderPair,
   HeaderRow,
   HttpMethod,
+  methodHasBody,
   MAX_BODY_BYTES,
   MAX_VALUES,
   PLACEHOLDER,
@@ -50,11 +51,11 @@ function checkRange(
 }
 
 /**
- * Whether the values are used: [PLACEHOLDER] is in the URL template or, for POST, in the body.
+ * Whether the values are used: [PLACEHOLDER] is in the URL template or, for POST/DELETE, in the body.
  * Without one, a run is a single request sent as written (same rule as the backend).
  */
 export function usesValues(template: string, method: HttpMethod | undefined, body: string | undefined): boolean {
-  return template.includes(PLACEHOLDER) || (method === 'POST' && (body ?? '').includes(PLACEHOLDER));
+  return template.includes(PLACEHOLDER) || (methodHasBody(method) && (body ?? '').includes(PLACEHOLDER));
 }
 
 export const VALUES_REQUIRED = `Add at least one value: each one replaces ${PLACEHOLDER}`;
@@ -63,7 +64,7 @@ export interface RepeaterFormInput {
   template: string;
   /** GET when omitted. */
   method?: HttpMethod;
-  /** POST body template (ignored for GET). */
+  /** POST/DELETE body template (ignored for GET). */
   body?: string;
   valueCount: number;
   options: RepeaterFormOptions;
@@ -75,8 +76,8 @@ export function validateRepeaterForm(input: RepeaterFormInput): RepeaterFormErro
   const errors: RepeaterFormErrors = { headers: {} };
 
   const template = input.template.trim();
-  const post = input.method === 'POST';
-  const body = post ? (input.body ?? '') : '';
+  const hasBody = methodHasBody(input.method);
+  const body = hasBody ? (input.body ?? '') : '';
   if (template === '') {
     errors.template = 'URL template is required';
   } else {
@@ -92,7 +93,7 @@ export function validateRepeaterForm(input: RepeaterFormInput): RepeaterFormErro
       errors.template = 'URL template must be an absolute http:// or https:// URL';
     }
   }
-  if (post && new TextEncoder().encode(body).length > MAX_BODY_BYTES) {
+  if (hasBody && new TextEncoder().encode(body).length > MAX_BODY_BYTES) {
     errors.body = 'Request body must be at most 1 MiB';
   }
 

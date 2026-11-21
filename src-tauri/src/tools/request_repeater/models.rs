@@ -7,7 +7,7 @@ pub struct RepeaterRequest {
     /// GET when absent.
     #[serde(default)]
     pub method: HttpMethod,
-    /// POST body; [PLACEHOLDER] is substituted like in the URL. Ignored for GET.
+    /// POST/DELETE body; [PLACEHOLDER] is substituted like in the URL. Ignored for GET.
     #[serde(default)]
     pub body_template: Option<String>,
     /// Raw lines; the backend applies trim / skip-empty / encode.
@@ -21,6 +21,7 @@ pub enum HttpMethod {
     #[default]
     Get,
     Post,
+    Delete,
 }
 
 impl HttpMethod {
@@ -28,7 +29,13 @@ impl HttpMethod {
         match self {
             HttpMethod::Get => "GET",
             HttpMethod::Post => "POST",
+            HttpMethod::Delete => "DELETE",
         }
+    }
+
+    /// Whether requests of this method carry the body template (POST and DELETE, not GET).
+    pub fn has_body(self) -> bool {
+        !matches!(self, HttpMethod::Get)
     }
 }
 
@@ -37,6 +44,7 @@ impl From<HttpMethod> for reqwest::Method {
         match m {
             HttpMethod::Get => reqwest::Method::GET,
             HttpMethod::Post => reqwest::Method::POST,
+            HttpMethod::Delete => reqwest::Method::DELETE,
         }
     }
 }
@@ -105,11 +113,11 @@ pub enum RepeaterEvent {
 pub struct RepeaterResult {
     /// Processed value before URL-encoding.
     pub value: String,
-    /// "GET" or "POST".
+    /// "GET", "POST" or "DELETE".
     pub method: String,
     /// URL actually requested.
     pub url: String,
-    /// Body actually sent (POST), after substitution.
+    /// Body actually sent (POST/DELETE), after substitution.
     pub request_body: Option<String>,
     /// URL of the response, after redirects.
     pub final_url: Option<String>,

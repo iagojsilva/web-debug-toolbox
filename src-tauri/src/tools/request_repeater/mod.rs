@@ -1,4 +1,4 @@
-//! Request Repeater: one GET or POST per value substituted into a URL template (and POST body).
+//! Request Repeater: one GET, POST or DELETE per value substituted into a URL template (and body).
 
 pub mod models;
 pub mod runner;

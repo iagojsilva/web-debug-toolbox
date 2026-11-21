@@ -311,6 +311,20 @@ describe('RequestRepeaterService', () => {
     });
   });
 
+  describe('DELETE', () => {
+    it('sends the method and body, with the body placeholder counting', async () => {
+      service.template.set('https://example.com/items');
+      service.method.set('DELETE');
+      service.bodyText.set('id=[PLACEHOLDER]');
+      service.valuesText.set('7');
+      expect(service.usesValues()).toBeTrue();
+      await service.run();
+      const req = invoke.calls.all().find((c) => c.args[0] === 'repeater_run')!.args[1].req as RepeaterRequest;
+      expect(req.method).toBe('DELETE');
+      expect(req.bodyTemplate).toBe('id=[PLACEHOLDER]');
+    });
+  });
+
   describe('POST', () => {
     it('sends the method and body template', async () => {
       service.template.set('https://example.com/login');

@@ -5,9 +5,9 @@ import { HeaderPair, HttpMethod, PLACEHOLDER, RepeaterFormOptions } from './requ
 export interface CurlImport {
   /** The request URL, used as the new URL template. */
   url: string;
-  /** GET, or POST when the command sends a body or asks for POST. */
+  /** GET, POST (a body without -X) or DELETE (-X DELETE). */
   method: HttpMethod;
-  /** Request body (POST only), or null. */
+  /** Request body (POST/DELETE only), or null. */
   body: string | null;
   /** Headers to send, in command order (cookies merged into one `Cookie` header). */
   headers: HeaderPair[];
@@ -557,7 +557,7 @@ export function parseCurl(command: string): CurlImport {
   // curl sends POST when there is a body, unless -X says otherwise.
   let finalMethod: HttpMethod = body !== null ? 'POST' : 'GET';
   if (getFlag && method === null) finalMethod = 'GET';
-  if (method === 'GET' || method === 'POST') {
+  if (method === 'GET' || method === 'POST' || method === 'DELETE') {
     finalMethod = method;
   } else if (method !== null) {
     warnings.push(`The ${method} method is not supported and was replaced by ${finalMethod}`);

@@ -157,6 +157,17 @@ describe('parseCurl', () => {
     expect(own.headers.map((h) => h.name)).toEqual(['Accept', 'Content-Type']);
   });
 
+  it('imports DELETE requests, with or without a body', () => {
+    const del = parseCurl(`curl -X DELETE https://x.test/items/[PLACEHOLDER]`);
+    expect(del.method).toBe('DELETE');
+    expect(del.body).toBeNull();
+    expect(del.warnings).toEqual([]);
+
+    const withBody = parseCurl(`curl -X delete -d 'force=1' https://x.test/items/[PLACEHOLDER]`);
+    expect(withBody.method).toBe('DELETE');
+    expect(withBody.body).toBe('force=1');
+  });
+
   it('warns about file bodies, multipart forms and other methods', () => {
     const file = parseCurl(`curl -d @body.txt https://x.test/[PLACEHOLDER]`);
     expect(file.body).toBeNull();

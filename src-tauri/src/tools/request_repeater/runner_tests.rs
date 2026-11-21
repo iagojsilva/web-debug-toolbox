@@ -546,6 +546,20 @@ fn get_ignores_the_body_template() {
 }
 
 #[test]
+fn delete_sends_the_substituted_body() {
+    let mut req = post("http://h/items/[PLACEHOLDER]", Some("reason=[PLACEHOLDER]"), &["7"]);
+    req.method = HttpMethod::Delete;
+    let prepared = validate(&req).unwrap();
+    assert_eq!(prepared[0].method, HttpMethod::Delete);
+    assert_eq!(prepared[0].url, "http://h/items/7");
+    assert_eq!(prepared[0].body.as_deref(), Some("reason=7"));
+
+    // A placeholder only in the body counts for DELETE too.
+    req.url_template = "http://h/items".into();
+    assert!(uses_values(&req));
+}
+
+#[test]
 fn oversized_body_template_fails() {
     let big = format!("[PLACEHOLDER]{}", "x".repeat(MAX_BODY_TEMPLATE));
     let m = validation_message(validate(&post("http://h/", Some(&big), &["a"])));

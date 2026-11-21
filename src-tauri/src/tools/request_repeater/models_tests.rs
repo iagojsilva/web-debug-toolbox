@@ -133,5 +133,9 @@ fn request_method_and_body_are_optional_in_json() {
 
     let m: HttpMethod = serde_json::from_value(json!("POST")).unwrap();
     assert_eq!(m, HttpMethod::Post);
-    assert!(serde_json::from_value::<HttpMethod>(json!("DELETE")).is_err());
+    let m: HttpMethod = serde_json::from_value(json!("DELETE")).unwrap();
+    assert_eq!((m, m.as_str()), (HttpMethod::Delete, "DELETE"));
+    assert!(serde_json::from_value::<HttpMethod>(json!("PUT")).is_err());
+    assert!(!HttpMethod::Get.has_body());
+    assert!(HttpMethod::Post.has_body() && HttpMethod::Delete.has_body());
 }

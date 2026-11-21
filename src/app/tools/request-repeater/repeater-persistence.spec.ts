@@ -43,7 +43,7 @@ describe('repeater persistence', () => {
     const s = memoryStorage({
       [REPEATER_FORM_KEY]: JSON.stringify({
         template: 5,
-        method: 'DELETE',
+        method: 'PUT',
         options: { concurrency: 'x', urlEncode: 'yes', followRedirects: false },
         headers: [{ name: 'A', value: 1 }, null, 'x'],
       }),

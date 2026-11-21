@@ -24,6 +24,7 @@ import {
   FORM_CONTENT_TYPE,
   HTTP_METHODS,
   HttpMethod,
+  methodHasBody,
   PLACEHOLDER,
   RepeaterRow,
   ResultFilter,
@@ -67,7 +68,7 @@ export class RequestRepeaterComponent {
   readonly tool = TOOLS.find((t) => t.id === TOOL_ID);
   readonly toolName = this.tool?.name ?? 'Request Repeater';
   readonly toolDescription =
-    this.tool?.description ?? 'Send a GET or POST request for each value substituted into a URL template';
+    this.tool?.description ?? 'Send a GET, POST or DELETE request for each value substituted into a URL template';
 
   // Mutable array type: p-selectbutton's `options` input is typed `any[]`, and a ReadonlyArray is
   // not assignable to it under strictTemplates.
@@ -111,9 +112,12 @@ export class RequestRepeaterComponent {
   readonly ignoredValuesWarning = computed(() => {
     const n = this.svc.valueCount();
     if (this.svc.usesValues() || n === 0) return null;
-    const where = this.svc.method() === 'POST' ? 'the URL or body' : 'the URL';
+    const where = this.hasBody() ? 'the URL or body' : 'the URL';
     return `No ${PLACEHOLDER} in ${where}: the ${n} ${n === 1 ? 'value is' : 'values are'} ignored and the request is sent once.`;
   });
+
+  /** Whether the selected method sends the body (shows the Body field). */
+  readonly hasBody = computed(() => methodHasBody(this.svc.method()));
 
   // Template helpers
   readonly statusLabel = statusLabel;

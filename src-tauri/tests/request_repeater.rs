@@ -635,6 +635,43 @@ async fn post_json_body_keeps_custom_content_type_and_raw_values() {
 }
 
 #[tokio::test]
+async fn delete_requests_are_sent_per_value() {
+    let server = MockServer::start().await;
+    Mock::given(method("DELETE"))
+        .and(path("/items/1"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/items/2"))
+        .and(body_string("force=true"))
+        .respond_with(ResponseTemplate::new(404))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let mut req = request(
+        format!("{}/items/[PLACEHOLDER]", server.uri()),
+        &["1"],
+        RepeaterOptions::default(),
+    );
+    req.method = HttpMethod::Delete;
+    let (summary, events) = run_to_end(req.clone()).await;
+    assert_eq!(summary.ok, 1);
+    let r = &finished_results(&events)[0];
+    assert_eq!((r.method.as_str(), r.status), ("DELETE", Some(204)));
+    assert_eq!(r.request_body, None);
+
+    req.values = vec!["2".into()];
+    req.body_template = Some("force=true".into());
+    let (_, events) = run_to_end(req).await;
+    let r = &finished_results(&events)[0];
+    assert_eq!(r.status, Some(404));
+    assert_eq!(r.request_body.as_deref(), Some("force=true"));
+}
+
+#[tokio::test]
 async fn get_results_report_the_method_and_no_body() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))

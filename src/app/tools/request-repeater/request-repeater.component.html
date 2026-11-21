@@ -99,13 +99,13 @@
         </small>
       } @else {
         <small class="field-hint">
-          Every occurrence of [PLACEHOLDER] is replaced by each value{{ svc.method() === 'POST' ? ', in the URL and the body' : '' }}.
+          Every occurrence of [PLACEHOLDER] is replaced by each value{{ hasBody() ? ', in the URL and the body' : '' }}.
           Without one, the request is sent once as written.
         </small>
       }
     </div>
 
-    @if (svc.method() === 'POST') {
+    @if (hasBody()) {
       <div class="field">
         <div class="label-row">
           <label for="rr-body">Body</label>

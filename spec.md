@@ -16,7 +16,7 @@ Tools run with native access to the computer through a Rust backend, not the bro
 - **Automated tests**, run with `cargo test` and `pnpm test`.
 
 ### 1.2 Out of scope for v1
-Windows and macOS builds, installers and packaging, saving results across restarts, run history, exporting results, HTTP methods other than GET and POST, a placeholder in headers, SOCKS or authenticated proxies, cookie jars, keyboard shortcuts, and loading plugins at runtime.
+Windows and macOS builds, installers and packaging, saving results across restarts, run history, exporting results, HTTP methods other than GET, POST and DELETE, a placeholder in headers, SOCKS or authenticated proxies, cookie jars, keyboard shortcuts, and loading plugins at runtime.
 
 ---
 
@@ -202,7 +202,7 @@ export const TOOLS: ToolDefinition[] = [
   {
     id: 'request-repeater',
     name: 'Request Repeater',
-    description: 'Send a GET or POST request for each value substituted into a URL template',
+    description: 'Send a GET, POST or DELETE request for each value substituted into a URL template',
     icon: 'pi pi-replay',
     keywords: ['http', 'get', 'fuzz', 'repeat', 'request'],
     loadComponent: () =>
@@ -256,17 +256,17 @@ After the script runs, the app MUST compile and the new tool MUST appear in the 
 ## 7. Tool #1 — Request Repeater
 
 ### 7.1 Purpose
-Take a URL template (and, for POST, a body) containing `[PLACEHOLDER]` and a list of values. Send one **GET** or **POST** request per value, with the value substituted into the URL and the body, and show every response.
+Take a URL template (and, for POST or DELETE, a body) containing `[PLACEHOLDER]` and a list of values. Send one **GET**, **POST** or **DELETE** request per value, with the value substituted into the URL and the body, and show every response.
 
-The placeholder is **optional**. With no `[PLACEHOLDER]` in the URL or (POST) the body, a run sends the request **once**, as written, and the values are ignored.
+The placeholder is **optional**. With no `[PLACEHOLDER]` in the URL or (POST/DELETE) the body, a run sends the request **once**, as written, and the values are ignored.
 
 ### 7.2 Inputs
 | Field | Component | Rules |
 |---|---|---|
-| Method | `p-select` before the URL: **GET** (default) or **POST** | POST shows the Body field. |
-| URL template | `pInputText` (single line, full width) | Required. May contain `[PLACEHOLDER]` (exact, case-sensitive); every occurrence is replaced. For POST the placeholder may be in the body instead (a body placeholder does not count for GET). A **[PLACEHOLDER]** button next to it inserts the placeholder at the cursor, replacing any selected text (appends if the input was never focused). |
+| Method | `p-select` before the URL: **GET** (default), **POST** or **DELETE** | POST and DELETE show the Body field. |
+| URL template | `pInputText` (single line, full width) | Required. May contain `[PLACEHOLDER]` (exact, case-sensitive); every occurrence is replaced. For POST and DELETE the placeholder may be in the body instead (a body placeholder does not count for GET). A **[PLACEHOLDER]** button next to it inserts the placeholder at the cursor, replacing any selected text (appends if the input was never focused). |
 | Text to insert | `pInputText` (small, monospace) on a row under the URL, with an **Insert into URL** button (`pi pi-arrow-up`, disabled while the input is empty; Enter in the input does the same) | Free text kept at hand, e.g. `%2f%2e%2e%2f`. The button inserts it into the URL template at the cursor, replacing any selected text (appends if the URL input was never focused), and leaves the cursor after it. |
-| Body (POST only) | `pTextarea` (rows 6, monospace), with its own **[PLACEHOLDER]** insert button | Optional, at most 1 MiB. Every `[PLACEHOLDER]` is replaced. Values are URL-encoded in the body only when "URL-encode values" is on **and** the Content-Type is `application/x-www-form-urlencoded`; for any other Content-Type (JSON, XML…) they are inserted as-is. Without a `Content-Type` custom header, a non-empty body is sent with `Content-Type: application/x-www-form-urlencoded` (as `curl -d` does). A hint under the field states the Content-Type that will be sent and how values are inserted. An empty body sends none. The body is kept (but not sent) while GET is selected. |
+| Body (POST and DELETE only) | `pTextarea` (rows 6, monospace), with its own **[PLACEHOLDER]** insert button | Optional, at most 1 MiB. Every `[PLACEHOLDER]` is replaced. Values are URL-encoded in the body only when "URL-encode values" is on **and** the Content-Type is `application/x-www-form-urlencoded`; for any other Content-Type (JSON, XML…) they are inserted as-is. Without a `Content-Type` custom header, a non-empty body is sent with `Content-Type: application/x-www-form-urlencoded` (as `curl -d` does). A hint under the field states the Content-Type that will be sent and how values are inserted. An empty body sends none. The body is kept (but not sent) while GET is selected. |
 | Values | `p-panel` (toggleable from its whole header) holding a `pTextarea` (rows 10, monospace) | One value per line, split on `\n` with any `\r` stripped. The header shows "N values" (after trim and empty-skip if those are on), plus "· not used (no [PLACEHOLDER])" while there is no placeholder. The panel is **folded while there is no placeholder and unfolds when one appears** (and folds again if it is removed); the user can still toggle it. |
 | Options | `p-panel`, collapsible, collapsed by default; the whole header toggles it, and while collapsed it shows a one-line summary of the current options. Importing from cURL does not expand it. | See §7.3 |
 
@@ -292,7 +292,7 @@ When the proxy is enabled, show a `p-tag` at the top of the tool reading "Via pr
 ### 7.4 Validation (frontend; the backend validates again)
 Run is disabled and errors appear under their fields when any of these fail:
 - the template is empty,
-- the POST body is larger than 1 MiB,
+- the request body is larger than 1 MiB,
 - the template with `[PLACEHOLDER]` replaced by `x` is not an absolute `http`/`https` URL,
 - there is a placeholder but 0 values after processing — shown as a **warning** (orange, with an icon) under the values and as an icon in the Values header, even before anything is typed: "Add at least one value: each one replaces [PLACEHOLDER]",
 - there is a placeholder and **more than 1,000** values ("Maximum 1,000 values per run"),
@@ -325,7 +325,7 @@ fn repeater_cancel(run_id: String, state: State<'_, RepeaterState>) -> Result<()
 5. In the task:
    - A dispatcher goes through the URLs in order. Before each dispatch it waits until `delay_ms` has passed since the previous dispatch. It also takes a semaphore permit, so at most `concurrency` requests are in flight.
    - On dispatch it sends `Started { index }`. On completion it sends `Finished { index, result }`.
-   - On each request it attaches the custom headers (plus the default `Content-Type` for a POST body, see §7.2) and sends the GET or POST, with the substituted body for POST.
+   - On each request it attaches the custom headers (plus the default `Content-Type` for a request body, see §7.2) and sends the GET, POST or DELETE, with the substituted body for POST and DELETE.
    - It reads the body as a stream. It counts **all** bytes for `size_bytes` but keeps only the first **1 MiB** (1,048,576 bytes), setting `truncated` if anything was dropped.
    - Body text: if the kept bytes are valid UTF-8, `body = Some(text)` and `is_binary = false`. Otherwise `body = None` and `is_binary = true`.
    - Network, TLS, timeout and redirect-limit failures give `status = None` and `error = Some(<readable message>)`.
@@ -340,8 +340,8 @@ Panics are not allowed. Every failure becomes a per-row error or an `AppError`.
 #[derive(Deserialize)] #[serde(rename_all = "camelCase")]
 pub struct RepeaterRequest {
     pub url_template: String,
-    #[serde(default)] pub method: HttpMethod,             // "GET" (default) | "POST"
-    #[serde(default)] pub body_template: Option<String>, // POST body; ignored for GET
+    #[serde(default)] pub method: HttpMethod,             // "GET" (default) | "POST" | "DELETE"
+    #[serde(default)] pub body_template: Option<String>, // POST/DELETE body; ignored for GET
     pub values: Vec<String>,          // raw lines; backend applies trim/skip/encode
     pub options: RepeaterOptions,
 }
@@ -373,9 +373,9 @@ pub enum RepeaterEvent {
 #[derive(Serialize, Clone)] #[serde(rename_all = "camelCase")]
 pub struct RepeaterResult {
     pub value: String,                // processed value before URL-encoding
-    pub method: String,               // "GET" | "POST"
+    pub method: String,               // "GET" | "POST" | "DELETE"
     pub url: String,                  // URL actually requested
-    pub request_body: Option<String>, // body actually sent (POST), after substitution
+    pub request_body: Option<String>, // body actually sent (POST/DELETE), after substitution
     pub final_url: Option<String>,    // after redirects
     pub status: Option<u16>,
     pub duration_ms: u64,             // dispatch → body fully read
@@ -428,7 +428,7 @@ Rows that are pending show a `p-progressspinner` (small) in the Status cell.
 - Anomalous rows get a colored left border (amber) and a `pi pi-exclamation-triangle` icon in the # column.
 
 **Detail pane** (`result-detail` component), with tabs (`p-tabs`):
-1. **Request**: `<METHOD> <url>`, the final URL if different, the request headers table, and for POST the request body that was sent.
+1. **Request**: `<METHOD> <url>`, the final URL if different, the request headers table, and for POST/DELETE the request body that was sent.
 2. **Response headers**: a key/value table.
 3. **Body**: a view selector (`p-selectbutton`) with the views below. The default is Pretty JSON if available, otherwise HTML if available, otherwise Raw.
    - **Pretty JSON**: available when the content type contains `json` or the body parses as JSON. Shows `JSON.stringify(parsed, null, 2)` in a monospace `<pre>`.
@@ -495,6 +495,6 @@ Rows that are pending show a `p-progressspinner` (small) in the Status cell.
 ---
 
 ## 10. Roadmap (not v1)
-HTTP methods other than GET and POST; multipart and file bodies; a placeholder in headers; multiple named placeholders; loading values from a file; export to CSV/JSON and copy as cURL; run history; SOCKS and authenticated proxies; a cookie jar option; keyboard shortcuts; Windows/macOS builds and Linux packages (.deb/AppImage).
+HTTP methods other than GET, POST and DELETE; multipart and file bodies; a placeholder in headers; multiple named placeholders; loading values from a file; export to CSV/JSON and copy as cURL; run history; SOCKS and authenticated proxies; a cookie jar option; keyboard shortcuts; Windows/macOS builds and Linux packages (.deb/AppImage).
 
 Candidate future tools: JWT decoder, Base64/URL encoder and decoder, hash generator, response diff, header inspector, cURL ↔ request converter, regex tester, local port scanner.
