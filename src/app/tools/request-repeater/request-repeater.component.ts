@@ -130,6 +130,42 @@ export class RequestRepeaterComponent {
     this.curlDialogVisible.set(false);
   }
 
+  // ---- URL template: insert [PLACEHOLDER] at the cursor ----
+  /** Whether the template input has had focus, so its selection reflects where the user was. */
+  templateTouched = false;
+
+  insertPlaceholder(input: HTMLInputElement): void {
+    const caret = this.templateTouched
+      ? this.svc.insertPlaceholder(input.selectionStart, input.selectionEnd)
+      : this.svc.insertPlaceholder(null, null);
+    // ngModel writes the new value on the next change detection; place the caret after that.
+    setTimeout(() => {
+      input.focus();
+      input.setSelectionRange(caret, caret);
+    });
+  }
+
+  // ---- Options panel ----
+  /** One-line summary shown in the collapsed Options header. */
+  readonly optionsSummary = computed(() => {
+    const o = this.svc.options();
+    const headerCount = this.svc.headers().filter((h) => h.name.trim() !== '').length;
+    const parts = [
+      `concurrency ${o.concurrency}`,
+      `delay ${o.delayMs} ms`,
+      `timeout ${o.timeoutSecs} s`,
+      o.followRedirects ? 'follow redirects' : 'no redirects',
+    ];
+    if (o.acceptInvalidCerts || this.svc.proxyEnabled()) parts.push('insecure TLS');
+    if (headerCount > 0) parts.push(`${headerCount} ${headerCount === 1 ? 'header' : 'headers'}`);
+    return parts.join(' · ');
+  });
+
+  readonly optionsHaveErrors = computed(() => {
+    const e = this.svc.errors();
+    return !!(e.concurrency || e.delayMs || e.timeoutSecs || Object.keys(e.headers).length > 0);
+  });
+
   onFilterChange(value: ResultFilter | null): void {
     if (value) {
       this.svc.filter.set(value);

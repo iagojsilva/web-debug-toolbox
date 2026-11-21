@@ -254,9 +254,9 @@ Take a URL template containing `[PLACEHOLDER]` and a list of values. Send one **
 ### 7.2 Inputs
 | Field | Component | Rules |
 |---|---|---|
-| URL template | `pInputText` (single line, full width) | Required. Must contain `[PLACEHOLDER]` (exact, case-sensitive). Every occurrence is replaced. |
+| URL template | `pInputText` (single line, full width) | Required. Must contain `[PLACEHOLDER]` (exact, case-sensitive). Every occurrence is replaced. A **[PLACEHOLDER]** button next to it inserts the placeholder at the cursor, replacing any selected text (appends if the input was never focused). |
 | Values | `pTextarea` (rows 10, monospace) | One value per line, split on `\n` with any `\r` stripped. A live counter below it reads "N values" (after trim and empty-skip if those are on). |
-| Options | `p-panel`, collapsible, collapsed by default | See §7.3 |
+| Options | `p-panel`, collapsible, collapsed by default; the whole header toggles it, and while collapsed it shows a one-line summary of the current options. Importing from cURL does not expand it. | See §7.3 |
 
 Buttons: **Run** (`pi pi-play`) and **Cancel** (`pi pi-stop`, only visible while running). **Clear results** (`pi pi-trash`) is enabled when there are results and no run is active.
 

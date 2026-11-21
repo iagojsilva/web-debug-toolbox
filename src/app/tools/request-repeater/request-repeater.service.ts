@@ -12,6 +12,7 @@ import {
 } from './repeater-form';
 import {
   DEFAULT_FORM_OPTIONS,
+  PLACEHOLDER,
   HeaderRow,
   RepeaterEvent,
   RepeaterFormErrors,
@@ -170,9 +171,19 @@ export class RequestRepeaterService {
     this.template.set(imp.url);
     this.headers.set(imp.headers.map((h) => ({ id: this.nextHeaderId++, name: h.name, value: h.value })));
     this.patchOptions(imp.options);
-    if (imp.headers.length > 0 || Object.keys(imp.options).length > 0) {
-      this.optionsCollapsed.set(false);
-    }
+  }
+
+  /**
+   * Replaces the template text between `start` and `end` (the input's selection) with
+   * [PLACEHOLDER]; with no selection known, appends it. Returns the caret position just after the
+   * inserted placeholder.
+   */
+  insertPlaceholder(start: number | null, end: number | null): number {
+    const text = this.template();
+    const from = start === null ? text.length : Math.max(0, Math.min(start, text.length));
+    const to = end === null ? from : Math.max(from, Math.min(end, text.length));
+    this.template.set(text.slice(0, from) + PLACEHOLDER + text.slice(to));
+    return from + PLACEHOLDER.length;
   }
 
   /** Spec helper: same processing as the backend (strip \r, split \n, trim, skip empty). */

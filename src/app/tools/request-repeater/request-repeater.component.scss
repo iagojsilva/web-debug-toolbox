@@ -71,6 +71,48 @@
   }
 }
 
+.template-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: stretch;
+
+  .template-input {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+}
+
+:host ::ng-deep .insert-placeholder {
+  white-space: nowrap;
+  font-size: 0.85rem;
+}
+
+.options-header {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  min-width: 0;
+  flex: 1 1 auto;
+  cursor: pointer;
+  user-select: none;
+}
+
+.options-title {
+  font-weight: 600;
+}
+
+.options-summary {
+  font-size: 0.85rem;
+  color: var(--p-text-muted-color);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.options-error {
+  color: var(--p-red-500);
+}
+
 .values-input {
   resize: vertical;
 }

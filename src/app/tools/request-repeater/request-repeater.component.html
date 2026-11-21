@@ -27,18 +27,33 @@
           (onClick)="openCurlImport()"
         />
       </div>
-      <input
-        id="rr-template"
-        type="text"
-        pInputText
-        class="mono full-width"
-        placeholder="https://example.com/items/[PLACEHOLDER]"
-        spellcheck="false"
-        autocomplete="off"
-        [ngModel]="svc.template()"
-        (ngModelChange)="svc.template.set($event)"
-        [attr.aria-invalid]="templateError() !== null"
-      />
+      <div class="template-row">
+        <input
+          #templateInput
+          id="rr-template"
+          type="text"
+          pInputText
+          class="mono template-input"
+          placeholder="https://example.com/items/[PLACEHOLDER]"
+          spellcheck="false"
+          autocomplete="off"
+          [ngModel]="svc.template()"
+          (ngModelChange)="svc.template.set($event)"
+          (focus)="templateTouched = true"
+          [attr.aria-invalid]="templateError() !== null"
+        />
+        <p-button
+          label="[PLACEHOLDER]"
+          icon="pi pi-plus"
+          severity="secondary"
+          [outlined]="true"
+          styleClass="mono insert-placeholder"
+          pTooltip="Insert [PLACEHOLDER] at the cursor (replaces the selected text)"
+          tooltipPosition="top"
+          [showDelay]="400"
+          (onClick)="insertPlaceholder(templateInput)"
+        />
+      </div>
       @if (templateError(); as err) {
         <small class="field-error">{{ err }}</small>
       } @else {
@@ -65,12 +80,23 @@
     </div>
 
     <p-panel
-      header="Options"
       [toggleable]="true"
+      toggler="header"
       [collapsed]="svc.optionsCollapsed()"
       (collapsedChange)="svc.optionsCollapsed.set(!!$event)"
       styleClass="options-panel"
     >
+      <ng-template #header>
+        <div class="options-header">
+          <span class="options-title">Options</span>
+          @if (svc.optionsCollapsed()) {
+            <span class="options-summary">{{ optionsSummary() }}</span>
+          }
+          @if (optionsHaveErrors()) {
+            <i class="pi pi-exclamation-circle options-error" pTooltip="Some options are invalid"></i>
+          }
+        </div>
+      </ng-template>
       <div class="options-grid">
         <div class="field">
           <label for="rr-concurrency">Concurrency</label>

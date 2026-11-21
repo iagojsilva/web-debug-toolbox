@@ -299,6 +299,35 @@ describe('RequestRepeaterService', () => {
     });
   });
 
+  describe('insertPlaceholder', () => {
+    it('inserts at the caret and returns the caret position after it', () => {
+      service.template.set('https://x.test/items/');
+      const caret = service.insertPlaceholder(21, 21);
+      expect(service.template()).toBe('https://x.test/items/[PLACEHOLDER]');
+      expect(caret).toBe(21 + '[PLACEHOLDER]'.length);
+    });
+
+    it('replaces the selected text', () => {
+      service.template.set('https://x.test/items/123?a=1');
+      service.insertPlaceholder(21, 24);
+      expect(service.template()).toBe('https://x.test/items/[PLACEHOLDER]?a=1');
+    });
+
+    it('appends when there is no known selection and clamps out-of-range positions', () => {
+      service.template.set('https://x.test/');
+      service.insertPlaceholder(null, null);
+      expect(service.template()).toBe('https://x.test/[PLACEHOLDER]');
+      service.template.set('ab');
+      expect(service.insertPlaceholder(10, 20)).toBe(2 + '[PLACEHOLDER]'.length);
+      expect(service.template()).toBe('ab[PLACEHOLDER]');
+    });
+
+    it('works on an empty template', () => {
+      service.insertPlaceholder(0, 0);
+      expect(service.template()).toBe('[PLACEHOLDER]');
+    });
+  });
+
   describe('applyCurlImport', () => {
     it('replaces template and headers, patches options and keeps values', () => {
       service.valuesText.set('a\nb');
@@ -315,7 +344,7 @@ describe('RequestRepeaterService', () => {
       expect(service.options().acceptInvalidCerts).toBeTrue();
       expect(service.options().followRedirects).toBeFalse();
       expect(service.options().concurrency).toBe(5);
-      expect(service.optionsCollapsed()).toBeFalse();
+      expect(service.optionsCollapsed()).toBeTrue();
       expect(service.valuesText()).toBe('a\nb');
       expect(service.canRun()).toBeTrue();
     });
