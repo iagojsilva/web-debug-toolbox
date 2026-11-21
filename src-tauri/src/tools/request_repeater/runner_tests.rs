@@ -163,10 +163,30 @@ fn rejects_empty_template() {
 }
 
 #[test]
-fn rejects_template_without_placeholder() {
-    let m = validation_message(validate(&request("http://h/x", &["a"])));
-    assert!(m.contains(PLACEHOLDER), "{m}");
-    validation_message(validate(&request("http://h/[placeholder]", &["a"])));
+fn template_without_placeholder_is_one_request_and_ignores_values() {
+    for values in [&["a", "b"][..], &[][..]] {
+        let prepared = validate(&request("http://h/x?q=[placeholder]", values)).unwrap();
+        assert_eq!(
+            prepared,
+            vec![PreparedRequest {
+                index: 0,
+                value: String::new(),
+                method: HttpMethod::Get,
+                url: "http://h/x?q=[placeholder]".into(),
+                body: None,
+            }]
+        );
+    }
+    // Even more than the maximum number of values is fine: they are not used.
+    let mut req = request("http://h/x", &[]);
+    req.values = (0..MAX_VALUES + 5).map(|i| i.to_string()).collect();
+    assert_eq!(validate(&req).unwrap().len(), 1);
+}
+
+#[test]
+fn template_without_placeholder_must_still_be_absolute() {
+    let m = validation_message(validate(&request("/relative", &[])));
+    assert!(m.contains("absolute"), "{m}");
 }
 
 #[test]
@@ -501,8 +521,11 @@ fn placeholder_may_be_only_in_the_url_or_only_in_the_body() {
     assert!(validate(&post("http://h/[PLACEHOLDER]", Some("static"), &["a"])).is_ok());
     assert!(validate(&post("http://h/", Some("[PLACEHOLDER]"), &["a"])).is_ok());
     assert!(validate(&post("http://h/[PLACEHOLDER]", None, &["a"])).is_ok());
-    let m = validation_message(validate(&post("http://h/", Some("static"), &["a"])));
-    assert_eq!(m, "URL template or body must contain [PLACEHOLDER]");
+    // No placeholder anywhere: one request with the body as written.
+    let prepared = validate(&post("http://h/", Some("static"), &["a", "b"])).unwrap();
+    assert_eq!(prepared.len(), 1);
+    assert_eq!(prepared[0].body.as_deref(), Some("static"));
+    assert_eq!(prepared[0].value, "");
 }
 
 #[test]
@@ -515,8 +538,10 @@ fn empty_post_body_sends_no_body() {
 fn get_ignores_the_body_template() {
     let mut req = request("http://h/", &["a"]);
     req.body_template = Some("[PLACEHOLDER]".into());
-    let m = validation_message(validate(&req));
-    assert_eq!(m, "URL template must contain [PLACEHOLDER]");
+    // The body's placeholder doesn't count for GET: one plain request without a body.
+    assert!(!uses_values(&req));
+    let prepared = validate(&req).unwrap();
+    assert_eq!((prepared.len(), prepared[0].body.as_ref()), (1, None));
     req.url_template = "http://h/[PLACEHOLDER]".into();
     assert_eq!(validate(&req).unwrap()[0].body, None);
 }

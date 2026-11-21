@@ -1,4 +1,4 @@
-import { Injectable, computed, inject, signal } from '@angular/core';
+import { Injectable, computed, inject, linkedSignal, signal } from '@angular/core';
 import { SettingsService } from '../../core/settings/settings.service';
 import { TauriService, toAppError } from '../../core/tauri.service';
 import { computeAnomalies } from './anomaly';
@@ -8,6 +8,7 @@ import {
   hasErrors,
   processValues,
   splitLines,
+  usesValues,
   validateRepeaterForm,
 } from './repeater-form';
 import {
@@ -89,6 +90,15 @@ export class RequestRepeaterService {
     return processValues(this.valuesText(), o.trimValues, o.skipEmpty);
   });
   readonly valueCount = computed(() => this.processedValues().length);
+
+  /** Whether [PLACEHOLDER] is in the URL or (POST) the body; without it a run is one request. */
+  readonly usesValues = computed(() => usesValues(this.template(), this.method(), this.bodyText()));
+
+  /** Values panel: folded while the values are unused, unfolded when a placeholder appears. */
+  readonly valuesCollapsed = linkedSignal(() => !this.usesValues());
+
+  /** Whether the last started run substituted values (false: a single plain request). */
+  readonly runUsesValues = signal(true);
 
   readonly errors = computed<RepeaterFormErrors>(() =>
     validateRepeaterForm({
@@ -211,10 +221,13 @@ export class RequestRepeaterService {
       return;
     }
     const o = this.options();
-    const values = this.processedValues();
+    const templated = this.usesValues();
+    // Without a placeholder the backend sends one request (index 0, empty value).
+    const values = templated ? this.processedValues() : [''];
     const generation = ++this.generation;
 
     this.rows.set(values.map((value, index) => ({ index, value, status: 'pending', result: null })));
+    this.runUsesValues.set(templated);
     this.summary.set(null);
     this.runError.set(null);
     this.selectedIndex.set(null);

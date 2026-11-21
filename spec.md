@@ -258,13 +258,15 @@ After the script runs, the app MUST compile and the new tool MUST appear in the 
 ### 7.1 Purpose
 Take a URL template (and, for POST, a body) containing `[PLACEHOLDER]` and a list of values. Send one **GET** or **POST** request per value, with the value substituted into the URL and the body, and show every response.
 
+The placeholder is **optional**. With no `[PLACEHOLDER]` in the URL or (POST) the body, a run sends the request **once**, as written, and the values are ignored.
+
 ### 7.2 Inputs
 | Field | Component | Rules |
 |---|---|---|
 | Method | `p-select` before the URL: **GET** (default) or **POST** | POST shows the Body field. |
-| URL template | `pInputText` (single line, full width) | Required. Must contain `[PLACEHOLDER]` (exact, case-sensitive), except that for POST it may be in the body instead. Every occurrence is replaced. A **[PLACEHOLDER]** button next to it inserts the placeholder at the cursor, replacing any selected text (appends if the input was never focused). |
+| URL template | `pInputText` (single line, full width) | Required. May contain `[PLACEHOLDER]` (exact, case-sensitive); every occurrence is replaced. For POST the placeholder may be in the body instead (a body placeholder does not count for GET). A **[PLACEHOLDER]** button next to it inserts the placeholder at the cursor, replacing any selected text (appends if the input was never focused). |
 | Body (POST only) | `pTextarea` (rows 6, monospace), with its own **[PLACEHOLDER]** insert button | Optional, at most 1 MiB. Every `[PLACEHOLDER]` is replaced. Values are URL-encoded in the body only when "URL-encode values" is on **and** the Content-Type is `application/x-www-form-urlencoded`; for any other Content-Type (JSON, XML…) they are inserted as-is. Without a `Content-Type` custom header, a non-empty body is sent with `Content-Type: application/x-www-form-urlencoded` (as `curl -d` does). A hint under the field states the Content-Type that will be sent and how values are inserted. An empty body sends none. The body is kept (but not sent) while GET is selected. |
-| Values | `pTextarea` (rows 10, monospace) | One value per line, split on `\n` with any `\r` stripped. A live counter below it reads "N values" (after trim and empty-skip if those are on). |
+| Values | `p-panel` (toggleable from its whole header) holding a `pTextarea` (rows 10, monospace) | One value per line, split on `\n` with any `\r` stripped. The header shows "N values" (after trim and empty-skip if those are on), plus "· not used (no [PLACEHOLDER])" while there is no placeholder. The panel is **folded while there is no placeholder and unfolds when one appears** (and folds again if it is removed); the user can still toggle it. |
 | Options | `p-panel`, collapsible, collapsed by default; the whole header toggles it, and while collapsed it shows a one-line summary of the current options. Importing from cURL does not expand it. | See §7.3 |
 
 Buttons: **Run** (`pi pi-play`) and **Cancel** (`pi pi-stop`, only visible while running). **Clear results** (`pi pi-trash`) is enabled when there are results and no run is active.
@@ -288,13 +290,15 @@ When the proxy is enabled, show a `p-tag` at the top of the tool reading "Via pr
 
 ### 7.4 Validation (frontend; the backend validates again)
 Run is disabled and errors appear under their fields when any of these fail:
-- the template is empty, or `[PLACEHOLDER]` is in neither the template nor (for POST) the body ("URL template or body must contain [PLACEHOLDER]"),
+- the template is empty,
 - the POST body is larger than 1 MiB,
 - the template with `[PLACEHOLDER]` replaced by `x` is not an absolute `http`/`https` URL,
-- there are 0 values after processing,
-- there are **more than 1,000** values ("Maximum 1,000 values per run"),
+- there is a placeholder but 0 values after processing — shown as a **warning** (orange, with an icon) under the values and as an icon in the Values header, even before anything is typed: "Add at least one value: each one replaces [PLACEHOLDER]",
+- there is a placeholder and **more than 1,000** values ("Maximum 1,000 values per run"),
 - any option is out of range, or a header is invalid,
 - a run is already in progress (only one run at a time).
+
+Not blocking: with **no** placeholder but some values, a warning under the URL reads "No [PLACEHOLDER] in the URL (or body): the N values are ignored and the request is sent once." With no placeholder and no values, nothing is shown and Run sends the request once. The backend applies the same rule: without a placeholder, `validate` returns a single request (index 0, empty value) and ignores the values, including the 1,000 limit. Its results table row shows "— (no placeholder)" as the value. The cURL import no longer warns about a missing placeholder.
 
 ### 7.5 Backend behaviour
 Commands:
@@ -435,7 +439,9 @@ Rows that are pending show a `p-progressspinner` (small) in the Status cell.
 4. If `error`: show it in a `p-message` (severity error) above the tabs.
 
 ### 7.8 Acceptance criteria
-- [ ] A URL without `[PLACEHOLDER]` shows an error and keeps Run disabled.
+- [ ] A URL without `[PLACEHOLDER]` and no values runs one request, with the Values panel folded and no warning.
+- [ ] A URL without `[PLACEHOLDER]` but with values shows the warning "No [PLACEHOLDER] in the URL: the N values are ignored and the request is sent once." and still runs one request.
+- [ ] A URL with `[PLACEHOLDER]` and no values shows the "Add at least one value" warning and keeps Run disabled.
 - [ ] More than 1,000 values shows an error and keeps Run disabled.
 - [ ] With 3 values, exactly 3 GETs are sent, each to the correct substituted and encoded URL. With encoding on, `a b/c` becomes `a%20b%2Fc`.
 - [ ] Results appear one at a time during the run, and the progress bar updates.

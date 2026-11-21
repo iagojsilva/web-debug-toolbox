@@ -186,7 +186,19 @@ fn build_headers(
     (map, sent)
 }
 
-/// Validates the request (spec §7.4) and prepares one request per processed value.
+/// Whether the URL template or (for POST) the body contains [`PLACEHOLDER`], i.e. whether the
+/// values are used. Without one, a run is a single request sent as-is.
+pub fn uses_values(req: &RepeaterRequest) -> bool {
+    req.url_template.contains(PLACEHOLDER)
+        || (req.method == HttpMethod::Post
+            && req
+                .body_template
+                .as_deref()
+                .is_some_and(|b| b.contains(PLACEHOLDER)))
+}
+
+/// Validates the request (spec §7.4) and prepares one request per processed value, or a single
+/// request (index 0, empty value) when there is no [`PLACEHOLDER`] (the values are then ignored).
 pub fn validate(req: &RepeaterRequest) -> Result<Vec<PreparedRequest>, AppError> {
     let template = req.url_template.trim();
     if template.is_empty() {
@@ -198,13 +210,6 @@ pub fn validate(req: &RepeaterRequest) -> Result<Vec<PreparedRequest>, AppError>
     };
     if body_template.is_some_and(|b| b.len() > MAX_BODY_TEMPLATE) {
         return Err(AppError::validation("Request body must be at most 1 MiB"));
-    }
-    let in_body = body_template.is_some_and(|b| b.contains(PLACEHOLDER));
-    if !template.contains(PLACEHOLDER) && !in_body {
-        return Err(AppError::Validation(match req.method {
-            HttpMethod::Get => format!("URL template must contain {PLACEHOLDER}"),
-            HttpMethod::Post => format!("URL template or body must contain {PLACEHOLDER}"),
-        }));
     }
     let not_absolute =
         || AppError::validation("URL template must be an absolute http:// or https:// URL");
@@ -220,6 +225,16 @@ pub fn validate(req: &RepeaterRequest) -> Result<Vec<PreparedRequest>, AppError>
     validate_options(&req.options)?;
     for pair in &req.options.headers {
         parse_header(pair)?;
+    }
+
+    if !uses_values(req) {
+        return Ok(vec![PreparedRequest {
+            index: 0,
+            value: String::new(),
+            method: req.method,
+            url: template.to_string(),
+            body: body_template.map(str::to_string),
+        }]);
     }
 
     let values = process_values(&req.values, &req.options);

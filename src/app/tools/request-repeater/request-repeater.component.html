@@ -65,9 +65,14 @@
       </div>
       @if (templateError(); as err) {
         <small class="field-error">{{ err }}</small>
+      } @else if (ignoredValuesWarning(); as warn) {
+        <small class="field-warning" data-testid="ignored-values-warning">
+          <i class="pi pi-exclamation-triangle"></i> {{ warn }}
+        </small>
       } @else {
         <small class="field-hint">
-          Every occurrence of [PLACEHOLDER] is replaced by the value{{ svc.method() === 'POST' ? ', in the URL and the body' : '' }}.
+          Every occurrence of [PLACEHOLDER] is replaced by each value{{ svc.method() === 'POST' ? ', in the URL and the body' : '' }}.
+          Without one, the request is sent once as written.
         </small>
       }
     </div>
@@ -112,23 +117,54 @@
       </div>
     }
 
-    <div class="field">
-      <label for="rr-values">Values (one per line)</label>
-      <textarea
-        id="rr-values"
-        pTextarea
-        rows="10"
-        class="mono full-width values-input"
-        spellcheck="false"
-        [ngModel]="svc.valuesText()"
-        (ngModelChange)="svc.valuesText.set($event)"
-        [attr.aria-invalid]="valuesError() !== null"
-      ></textarea>
-      <small class="field-hint">{{ svc.valueCount() }} {{ svc.valueCount() === 1 ? 'value' : 'values' }}</small>
-      @if (valuesError(); as err) {
-        <small class="field-error">{{ err }}</small>
-      }
-    </div>
+    <p-panel
+      [toggleable]="true"
+      toggler="header"
+      [collapsed]="svc.valuesCollapsed()"
+      (collapsedChange)="svc.valuesCollapsed.set(!!$event)"
+      styleClass="values-panel"
+      data-testid="values-panel"
+    >
+      <ng-template #header>
+        <div class="options-header">
+          <span class="options-title">Values</span>
+          <span class="options-summary">
+            {{ svc.valueCount() }} {{ svc.valueCount() === 1 ? 'value' : 'values' }}{{ svc.usesValues() ? '' : ' · not used (no [PLACEHOLDER])' }}
+          </span>
+          @if (valuesNotice(); as n) {
+            <i
+              class="pi"
+              [class.pi-exclamation-triangle]="n.severity === 'warn'"
+              [class.pi-exclamation-circle]="n.severity === 'error'"
+              [class.options-warning]="n.severity === 'warn'"
+              [class.options-error]="n.severity === 'error'"
+              [pTooltip]="n.text"
+            ></i>
+          }
+        </div>
+      </ng-template>
+      <div class="field">
+        <label for="rr-values">One per line</label>
+        <textarea
+          id="rr-values"
+          pTextarea
+          rows="10"
+          class="mono full-width values-input"
+          spellcheck="false"
+          [ngModel]="svc.valuesText()"
+          (ngModelChange)="svc.valuesText.set($event)"
+          [attr.aria-invalid]="valuesNotice()?.severity === 'error'"
+        ></textarea>
+        @if (valuesNotice(); as n) {
+          <small [class]="n.severity === 'warn' ? 'field-warning' : 'field-error'" data-testid="values-notice">
+            @if (n.severity === 'warn') {
+              <i class="pi pi-exclamation-triangle"></i>
+            }
+            {{ n.text }}
+          </small>
+        }
+      </div>
+    </p-panel>
 
     <p-panel
       [toggleable]="true"
@@ -451,7 +487,7 @@
                   </td>
                   <td class="col-value">
                     <span class="mono ellipsis" [pTooltip]="row.value" tooltipPosition="top" [showDelay]="300">
-                      {{ row.value === '' ? '(empty)' : row.value }}
+                      {{ row.value === '' ? (svc.runUsesValues() ? '(empty)' : '— (no placeholder)') : row.value }}
                     </span>
                   </td>
                   <td class="col-status">

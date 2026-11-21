@@ -602,13 +602,5 @@ export function parseCurl(command: string): CurlImport {
     }
   }
 
-  if (!url.includes(PLACEHOLDER) && !(body ?? '').includes(PLACEHOLDER)) {
-    warnings.push(
-      finalMethod === 'POST'
-        ? `Put ${PLACEHOLDER} in the URL or the body where each value should go`
-        : `Put ${PLACEHOLDER} in the URL where each value should go`,
-    );
-  }
-
   return { url, method: finalMethod, body, headers: finalHeaders, options, warnings };
 }

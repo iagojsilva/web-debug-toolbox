@@ -49,6 +49,16 @@ function checkRange(
   return undefined;
 }
 
+/**
+ * Whether the values are used: [PLACEHOLDER] is in the URL template or, for POST, in the body.
+ * Without one, a run is a single request sent as written (same rule as the backend).
+ */
+export function usesValues(template: string, method: HttpMethod | undefined, body: string | undefined): boolean {
+  return template.includes(PLACEHOLDER) || (method === 'POST' && (body ?? '').includes(PLACEHOLDER));
+}
+
+export const VALUES_REQUIRED = `Add at least one value: each one replaces ${PLACEHOLDER}`;
+
 export interface RepeaterFormInput {
   template: string;
   /** GET when omitted. */
@@ -69,10 +79,6 @@ export function validateRepeaterForm(input: RepeaterFormInput): RepeaterFormErro
   const body = post ? (input.body ?? '') : '';
   if (template === '') {
     errors.template = 'URL template is required';
-  } else if (!template.includes(PLACEHOLDER) && !body.includes(PLACEHOLDER)) {
-    errors.template = post
-      ? `URL template or body must contain ${PLACEHOLDER}`
-      : `URL template must contain ${PLACEHOLDER}`;
   } else {
     const sample = template.split(PLACEHOLDER).join('x');
     let ok = false;
@@ -90,10 +96,13 @@ export function validateRepeaterForm(input: RepeaterFormInput): RepeaterFormErro
     errors.body = 'Request body must be at most 1 MiB';
   }
 
-  if (input.valueCount === 0) {
-    errors.values = 'At least one value is required';
-  } else if (input.valueCount > MAX_VALUES) {
-    errors.values = 'Maximum 1,000 values per run';
+  // Values only matter when there is a placeholder; otherwise they are ignored.
+  if (usesValues(template, input.method, body)) {
+    if (input.valueCount === 0) {
+      errors.values = VALUES_REQUIRED;
+    } else if (input.valueCount > MAX_VALUES) {
+      errors.values = 'Maximum 1,000 values per run';
+    }
   }
 
   const o = input.options;

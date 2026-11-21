@@ -63,11 +63,11 @@ describe('parseCurl', () => {
     );
     expect(header(r, 'Priority')).toBe('u=0, i');
     expect(header(r, 'Cookie')).toBe('session=j0MlLx5Rcnr8GnjSK4rPY88qR3UOZnRy');
-    // Only the "insert [PLACEHOLDER]" hint: GET, -i, -s and --path-as-is (no dot segments) are fine.
-    expect(r.warnings).toEqual(['Put [PLACEHOLDER] in the URL where each value should go']);
+    // GET, -i, -s and --path-as-is (no dot segments) are fine; a missing [PLACEHOLDER] is fine too.
+    expect(r.warnings).toEqual([]);
   });
 
-  it('keeps [PLACEHOLDER] in the URL and gives no hint then', () => {
+  it('keeps [PLACEHOLDER] in the URL', () => {
     const r = parseCurl(`curl 'https://x.test/a/[PLACEHOLDER]?q=1'`);
     expect(r.url).toBe('https://x.test/a/[PLACEHOLDER]?q=1');
     expect(r.warnings).toEqual([]);
@@ -179,10 +179,9 @@ describe('parseCurl', () => {
     expect(head.warnings.some((w) => w.includes('HEAD'))).toBeTrue();
   });
 
-  it('asks for the placeholder in the URL or the body for POST', () => {
-    const r = parseCurl(`curl -d 'a=1' https://x.test/`);
-    expect(r.warnings).toEqual(['Put [PLACEHOLDER] in the URL or the body where each value should go']);
-    expect(parseCurl(`curl -d 'a=[PLACEHOLDER]' https://x.test/`).warnings).toEqual([]);
+  it('imports requests without a placeholder with no warning', () => {
+    expect(parseCurl(`curl -d 'a=1' https://x.test/`).warnings).toEqual([]);
+    expect(parseCurl(`curl https://x.test/`).warnings).toEqual([]);
   });
 
   it('moves data into the query string with -G', () => {

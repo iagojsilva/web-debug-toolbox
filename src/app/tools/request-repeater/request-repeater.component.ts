@@ -19,7 +19,15 @@ import { TooltipModule } from 'primeng/tooltip';
 import { TOOLS } from '../../core/tool-registry';
 import { CurlImport, CurlParseError, parseCurl } from './curl-import';
 import { formatElapsed, formatSize, mediaType, statusLabel, statusSeverity } from './format';
-import { FORM_CONTENT_TYPE, HTTP_METHODS, HttpMethod, RepeaterRow, ResultFilter } from './request-repeater.models';
+import { VALUES_REQUIRED } from './repeater-form';
+import {
+  FORM_CONTENT_TYPE,
+  HTTP_METHODS,
+  HttpMethod,
+  PLACEHOLDER,
+  RepeaterRow,
+  ResultFilter,
+} from './request-repeater.models';
 import { RequestRepeaterService } from './request-repeater.service';
 import { ResultDetailComponent } from './result-detail/result-detail.component';
 
@@ -89,9 +97,23 @@ export class RequestRepeaterComponent {
   readonly templateError = computed(() =>
     this.svc.template() === '' ? null : (this.svc.errors().template ?? null),
   );
-  readonly valuesError = computed(() =>
-    this.svc.valuesText() === '' ? null : (this.svc.errors().values ?? null),
-  );
+  /**
+   * Message under the values: a warning when a placeholder has no values (Run stays disabled), or
+   * the error for too many values.
+   */
+  readonly valuesNotice = computed<{ severity: 'warn' | 'error'; text: string } | null>(() => {
+    const err = this.svc.errors().values;
+    if (!err) return null;
+    return { severity: err === VALUES_REQUIRED ? 'warn' : 'error', text: err };
+  });
+
+  /** Warning when values are typed but there is no placeholder to put them in. */
+  readonly ignoredValuesWarning = computed(() => {
+    const n = this.svc.valueCount();
+    if (this.svc.usesValues() || n === 0) return null;
+    const where = this.svc.method() === 'POST' ? 'the URL or body' : 'the URL';
+    return `No ${PLACEHOLDER} in ${where}: the ${n} ${n === 1 ? 'value is' : 'values are'} ignored and the request is sent once.`;
+  });
 
   // Template helpers
   readonly statusLabel = statusLabel;

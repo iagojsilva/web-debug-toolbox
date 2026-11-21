@@ -644,3 +644,27 @@ async fn get_results_report_the_method_and_no_body() {
     assert_eq!(r.method, "GET");
     assert_eq!(r.request_body, None);
 }
+
+#[tokio::test]
+async fn without_placeholder_sends_a_single_request() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/ping"))
+        .and(body_string("hello"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let mut req = request(
+        format!("{}/ping", server.uri()),
+        &["ignored", "also ignored"],
+        RepeaterOptions::default(),
+    );
+    req.method = HttpMethod::Post;
+    req.body_template = Some("hello".into());
+    let (summary, events) = run_to_end(req).await;
+    assert_eq!((summary.total, summary.ok), (1, 1));
+    let r = &finished_results(&events)[0];
+    assert_eq!(r.status, Some(204));
+    assert_eq!(r.value, "");
+}

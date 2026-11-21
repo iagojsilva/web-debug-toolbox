@@ -3,6 +3,7 @@ import { SettingsService } from '../../core/settings/settings.service';
 import { TauriService } from '../../core/tauri.service';
 import { parseCurl } from './curl-import';
 import { RepeaterEvent, RepeaterRequest, RepeaterResult } from './request-repeater.models';
+import { VALUES_REQUIRED } from './repeater-form';
 import { RequestRepeaterService } from './request-repeater.service';
 
 function result(value: string, status: number | null, extra: Partial<RepeaterResult> = {}): RepeaterResult {
@@ -99,11 +100,12 @@ describe('RequestRepeaterService', () => {
       expect(service.canRun()).toBeFalse();
     });
 
-    it('requires [PLACEHOLDER] in the template (case-sensitive)', () => {
-      service.valuesText.set('a');
+    it('does not require [PLACEHOLDER] (matched case-sensitively)', () => {
       service.template.set('https://example.com/[placeholder]');
-      expect(service.validate().template).toContain('[PLACEHOLDER]');
-      expect(service.canRun()).toBeFalse();
+      expect(service.usesValues()).toBeFalse();
+      expect(service.validate().template).toBeUndefined();
+      expect(service.validate().values).toBeUndefined();
+      expect(service.canRun()).toBeTrue();
     });
 
     it('requires an absolute http/https URL', () => {
@@ -119,7 +121,8 @@ describe('RequestRepeaterService', () => {
     it('requires at least one value after processing', () => {
       service.template.set('https://example.com/[PLACEHOLDER]');
       service.valuesText.set('\n   \n');
-      expect(service.validate().values).toBe('At least one value is required');
+      expect(service.validate().values).toBe(VALUES_REQUIRED);
+      expect(service.canRun()).toBeFalse();
     });
 
     it('rejects more than 1,000 values', () => {
@@ -320,11 +323,12 @@ describe('RequestRepeaterService', () => {
       service.valuesText.set('a');
       service.method.set('POST');
       service.bodyText.set('static');
-      expect(service.errors().template).toBe('URL template or body must contain [PLACEHOLDER]');
+      expect(service.usesValues()).toBeFalse();
       service.bodyText.set('x=[PLACEHOLDER]');
-      expect(service.errors().template).toBeUndefined();
+      expect(service.usesValues()).toBeTrue();
+      // The body's placeholder only counts for POST.
       service.method.set('GET');
-      expect(service.errors().template).toBe('URL template must contain [PLACEHOLDER]');
+      expect(service.usesValues()).toBeFalse();
     });
 
     it('does not send the body for GET or when empty', async () => {
@@ -367,6 +371,44 @@ describe('RequestRepeaterService', () => {
       service.applyCurlImport(parseCurl(`curl https://x.test/[PLACEHOLDER]`));
       expect(service.method()).toBe('GET');
       expect(service.bodyText()).toBe('');
+    });
+  });
+
+  describe('without [PLACEHOLDER]', () => {
+    it('runs a single request with no values, and ignores any values', async () => {
+      service.template.set('https://example.com/health');
+      expect(service.canRun()).toBeTrue();
+      service.valuesText.set('a\nb');
+      expect(service.validate().values).toBeUndefined();
+      await service.run();
+      expect(service.rows()).toEqual([{ index: 0, value: '', status: 'pending', result: null }]);
+      expect(service.runUsesValues()).toBeFalse();
+    });
+
+    it('ignores more than 1,000 values too', () => {
+      service.template.set('https://example.com/');
+      service.valuesText.set(Array.from({ length: 1001 }, (_, i) => `v${i}`).join('\n'));
+      expect(service.canRun()).toBeTrue();
+    });
+
+    it('folds the values panel while unused and unfolds it when a placeholder appears', () => {
+      expect(service.valuesCollapsed()).toBeTrue();
+      service.template.set('https://example.com/');
+      expect(service.valuesCollapsed()).toBeTrue();
+      service.insertPlaceholder(null, null);
+      expect(service.valuesCollapsed()).toBeFalse();
+      // The user can still fold it; removing the placeholder folds it again.
+      service.valuesCollapsed.set(true);
+      service.valuesCollapsed.set(false);
+      service.template.set('https://example.com/');
+      expect(service.valuesCollapsed()).toBeTrue();
+    });
+
+    it('marks runs that substitute values', async () => {
+      fillValidForm('a');
+      await service.run();
+      expect(service.runUsesValues()).toBeTrue();
+      expect(service.rows().map((r) => r.value)).toEqual(['a']);
     });
   });
 

@@ -71,6 +71,22 @@ app-root {
   font-size: 0.85rem;
 }
 
+.field-warning {
+  display: block;
+  margin-top: 0.25rem;
+  color: var(--p-orange-600);
+  font-size: 0.85rem;
+
+  i {
+    font-size: 0.85rem;
+    margin-right: 0.2rem;
+  }
+}
+
+.app-dark .field-warning {
+  color: var(--p-orange-400);
+}
+
 .field-hint {
   display: block;
   margin-top: 0.25rem;
