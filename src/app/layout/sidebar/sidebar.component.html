@@ -54,9 +54,20 @@
   </ul>
 
   <div class="bottom">
-    <a class="nav-item" routerLink="/settings" routerLinkActive="active">
+    <a class="nav-item settings-link" routerLink="/settings" routerLinkActive="active">
       <i class="pi pi-cog"></i>
       <span>Settings</span>
     </a>
+    <p-button
+      [icon]="theme.dark() ? 'pi pi-sun' : 'pi pi-moon'"
+      severity="secondary"
+      [text]="true"
+      [ariaLabel]="theme.dark() ? 'Switch to light theme' : 'Switch to dark theme'"
+      [pTooltip]="theme.dark() ? 'Switch to light theme' : 'Switch to dark theme'"
+      tooltipPosition="top"
+      [showDelay]="400"
+      data-testid="theme-toggle"
+      (onClick)="theme.toggle()"
+    />
   </div>
 </nav>

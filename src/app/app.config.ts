@@ -13,7 +13,8 @@ export const appConfig: ApplicationConfig = {
     providePrimeNG({
       theme: {
         preset: Aura,
-        options: { darkModeSelector: 'system' },
+        // Light by default; ThemeService adds this class for dark (or for "system" on a dark OS).
+        options: { darkModeSelector: '.app-dark' },
       },
     }),
   ],

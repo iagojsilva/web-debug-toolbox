@@ -79,6 +79,14 @@
 }
 
 .bottom {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
   padding: 0.5rem;
   border-top: 1px solid var(--p-content-border-color);
+
+  .settings-link {
+    flex: 1 1 auto;
+    margin-bottom: 0;
+  }
 }

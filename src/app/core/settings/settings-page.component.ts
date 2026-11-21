@@ -4,15 +4,25 @@ import { MessageService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
 import { PanelModule } from 'primeng/panel';
+import { SelectButtonModule } from 'primeng/selectbutton';
 import { ToastModule } from 'primeng/toast';
 import { ToggleSwitchModule } from 'primeng/toggleswitch';
 import { toAppError } from '../tauri.service';
+import { ThemeMode, ThemeService } from '../theme';
 import { AppSettings, DEFAULT_PROXY_URL, validateProxy } from './settings.models';
 import { SettingsService } from './settings.service';
 
 @Component({
   selector: 'app-settings-page',
-  imports: [FormsModule, ButtonModule, InputTextModule, PanelModule, ToastModule, ToggleSwitchModule],
+  imports: [
+    FormsModule,
+    ButtonModule,
+    InputTextModule,
+    PanelModule,
+    SelectButtonModule,
+    ToastModule,
+    ToggleSwitchModule,
+  ],
   providers: [MessageService],
   templateUrl: './settings-page.component.html',
   styleUrl: './settings-page.component.scss',
@@ -22,6 +32,14 @@ export class SettingsPageComponent {
   private readonly messages = inject(MessageService);
 
   readonly defaultProxyUrl = DEFAULT_PROXY_URL;
+
+  readonly theme = inject(ThemeService);
+  // Mutable array: p-selectbutton's `options` input is typed `any[]`.
+  readonly themeOptions: { label: string; value: ThemeMode }[] = [
+    { label: 'Light', value: 'light' },
+    { label: 'Dark', value: 'dark' },
+    { label: 'System', value: 'system' },
+  ];
 
   /** Draft (unsaved) values bound to the form. */
   readonly enabled = signal(false);

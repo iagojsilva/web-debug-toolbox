@@ -59,4 +59,21 @@
       />
     </div>
   </p-panel>
+
+  <p-panel header="Appearance" styleClass="appearance-panel">
+    <div class="field">
+      <label id="theme-label">Theme</label>
+      <p-selectbutton
+        ariaLabelledBy="theme-label"
+        [options]="themeOptions"
+        optionLabel="label"
+        optionValue="value"
+        [allowEmpty]="false"
+        [ngModel]="theme.mode()"
+        (ngModelChange)="theme.mode.set($event)"
+        data-testid="theme-select"
+      />
+      <small class="field-hint">Applied right away and remembered on this computer. System follows your OS.</small>
+    </div>
+  </p-panel>
 </div>

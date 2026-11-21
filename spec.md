@@ -16,7 +16,7 @@ Tools run with native access to the computer through a Rust backend, not the bro
 - **Automated tests**, run with `cargo test` and `pnpm test`.
 
 ### 1.2 Out of scope for v1
-Windows and macOS builds, installers and packaging, saving tool inputs or results across restarts, run history, exporting results, HTTP methods other than GET, a placeholder anywhere except the URL, SOCKS or authenticated proxies, cookie jars, a theme toggle, keyboard shortcuts, and loading plugins at runtime.
+Windows and macOS builds, installers and packaging, saving tool inputs or results across restarts, run history, exporting results, HTTP methods other than GET, a placeholder anywhere except the URL, SOCKS or authenticated proxies, cookie jars, keyboard shortcuts, and loading plugins at runtime.
 
 ---
 
@@ -30,7 +30,7 @@ Windows and macOS builds, installers and packaging, saving tool inputs or result
 | Shell | Tauri **2.x** |
 | Backend | Rust stable, edition 2021 |
 | Frontend | Angular (latest stable, ≥ 20): standalone components, signals, lazy-loaded routes |
-| UI library | **PrimeNG** (version matching Angular), theme **Aura** via `@primeuix/themes`, dark mode follows the OS (`darkModeSelector: 'system'`) |
+| UI library | **PrimeNG** (version matching Angular), theme **Aura** via `@primeuix/themes`. **Light by default**; Dark and System (follow the OS) are selectable (`darkModeSelector: '.app-dark'`, see §4.3) |
 | Icons | `primeicons` |
 | Package manager | **pnpm** |
 | Frontend tests | The Angular CLI's default test runner for the chosen Angular version |
@@ -121,6 +121,12 @@ web-debug-toolbox/
   - `/tools/:id` lazy-loads the tool's component.
   - `/settings` shows the Settings page.
   - Any unknown route redirects to `/`.
+
+### 4.3 Theme
+- Modes: **Light** (default), **Dark**, **System** (follows `prefers-color-scheme`, live).
+- Chosen in Settings → Appearance (a `p-selectbutton`), or flipped with the sun/moon button next to the sidebar's Settings entry (switches to the opposite of what is shown).
+- Applied immediately; kept in the webview's `localStorage` (key `wdt.theme`) and read synchronously at startup, so there is no flash. Not part of the saved settings file.
+- The HTML preview keeps a white background in both themes, as pages expect.
 
 ### 4.2 State while navigating
 Each tool keeps all its state (inputs, options, results, run status) in a service with `providedIn: 'root'`, using signals. Leaving a tool and coming back MUST keep its state. A run in progress MUST continue while the user is on another tool. State is **not** saved to disk, so it is lost when the app closes.
@@ -475,6 +481,6 @@ Rows that are pending show a `p-progressspinner` (small) in the Status cell.
 ---
 
 ## 10. Roadmap (not v1)
-Other HTTP methods and a request body; a placeholder in headers or body; multiple named placeholders; loading values from a file; export to CSV/JSON and copy as cURL; saving inputs and run history; SOCKS and authenticated proxies; a cookie jar option; keyboard shortcuts; a theme toggle; Windows/macOS builds and Linux packages (.deb/AppImage).
+Other HTTP methods and a request body; a placeholder in headers or body; multiple named placeholders; loading values from a file; export to CSV/JSON and copy as cURL; saving inputs and run history; SOCKS and authenticated proxies; a cookie jar option; keyboard shortcuts; Windows/macOS builds and Linux packages (.deb/AppImage).
 
 Candidate future tools: JWT decoder, Base64/URL encoder and decoder, hash generator, response diff, header inspector, cURL ↔ request converter, regex tester, local port scanner.

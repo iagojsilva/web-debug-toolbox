@@ -3,6 +3,7 @@ import { RouterOutlet } from '@angular/router';
 import { ButtonModule } from 'primeng/button';
 import { TooltipModule } from 'primeng/tooltip';
 import { SettingsService } from './core/settings/settings.service';
+import { ThemeService } from './core/theme';
 import { SidebarComponent } from './layout/sidebar/sidebar.component';
 import { browserStorage, loadSidebarVisible, saveSidebarVisible } from './layout/sidebar-state';
 
@@ -14,6 +15,8 @@ import { browserStorage, loadSidebarVisible, saveSidebarVisible } from './layout
 })
 export class AppComponent implements OnInit {
   private readonly settings = inject(SettingsService);
+  /** Created here so the theme is applied before the first render. */
+  private readonly theme = inject(ThemeService);
 
   private readonly storage = browserStorage();
 

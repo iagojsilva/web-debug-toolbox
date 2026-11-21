@@ -34,3 +34,7 @@
   display: flex;
   gap: 0.5rem;
 }
+
+:host ::ng-deep .appearance-panel {
+  margin-top: 1rem;
+}

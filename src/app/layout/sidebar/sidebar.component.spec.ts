@@ -76,4 +76,14 @@ describe('SidebarComponent', () => {
     fixture.nativeElement.querySelector('[data-testid="hide-sidebar"] button').click();
     expect(hidden).toBe(1);
   });
+
+  it('toggles the theme from the bottom button', () => {
+    const fixture = TestBed.createComponent(SidebarComponent);
+    fixture.detectChanges();
+    const theme = fixture.componentInstance.theme;
+    const before = theme.dark();
+    fixture.nativeElement.querySelector('[data-testid="theme-toggle"] button').click();
+    expect(theme.dark()).toBe(!before);
+    theme.mode.set('light');
+  });
 });

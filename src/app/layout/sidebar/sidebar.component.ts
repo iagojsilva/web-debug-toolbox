@@ -1,4 +1,4 @@
-import { Component, computed, output, signal } from '@angular/core';
+import { Component, computed, inject, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink, RouterLinkActive } from '@angular/router';
 import { ButtonModule } from 'primeng/button';
@@ -6,6 +6,7 @@ import { IconFieldModule } from 'primeng/iconfield';
 import { InputIconModule } from 'primeng/inputicon';
 import { InputTextModule } from 'primeng/inputtext';
 import { TooltipModule } from 'primeng/tooltip';
+import { ThemeService } from '../../core/theme';
 import { ToolDefinition } from '../../core/tool-definition';
 import { TOOLS } from '../../core/tool-registry';
 
@@ -46,6 +47,7 @@ export function filterTools<T extends Pick<ToolDefinition, 'name' | 'description
 })
 export class SidebarComponent {
   readonly tools = TOOLS;
+  readonly theme = inject(ThemeService);
   readonly query = signal('');
   readonly filtered = computed(() => filterTools(this.tools, this.query()));
   /** Emitted by the hide button; the shell owns the visibility. */
