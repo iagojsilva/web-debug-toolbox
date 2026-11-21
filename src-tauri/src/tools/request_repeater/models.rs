@@ -62,7 +62,7 @@ impl Default for RepeaterOptions {
             concurrency: 5,
             delay_ms: 0,
             timeout_secs: 10,
-            url_encode: true,
+            url_encode: false,
             trim_values: true,
             skip_empty: true,
             follow_redirects: true,

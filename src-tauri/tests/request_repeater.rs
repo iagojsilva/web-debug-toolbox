@@ -170,7 +170,11 @@ async fn sends_encoded_urls() {
         .mount(&server)
         .await;
 
-    let req = request(template(&server), &["a b/c"], RepeaterOptions::default());
+    let options = RepeaterOptions {
+        url_encode: true,
+        ..RepeaterOptions::default()
+    };
+    let req = request(template(&server), &["a b/c"], options);
     let (_, events) = run_to_end(req).await;
     let result = &finished(&events)[&0];
     assert_eq!(result.value, "a b/c");
@@ -575,7 +579,10 @@ async fn post_sends_substituted_form_body_with_default_content_type() {
     let mut req = request(
         format!("{}/login", server.uri()),
         &["a b", "wrong"],
-        RepeaterOptions::default(),
+        RepeaterOptions {
+            url_encode: true,
+            ..RepeaterOptions::default()
+        },
     );
     req.method = HttpMethod::Post;
     req.body_template = Some("user=admin&pass=[PLACEHOLDER]".into());

@@ -16,7 +16,7 @@ Tools run with native access to the computer through a Rust backend, not the bro
 - **Automated tests**, run with `cargo test` and `pnpm test`.
 
 ### 1.2 Out of scope for v1
-Windows and macOS builds, installers and packaging, saving tool inputs or results across restarts, run history, exporting results, HTTP methods other than GET and POST, a placeholder in headers, SOCKS or authenticated proxies, cookie jars, keyboard shortcuts, and loading plugins at runtime.
+Windows and macOS builds, installers and packaging, saving results across restarts, run history, exporting results, HTTP methods other than GET and POST, a placeholder in headers, SOCKS or authenticated proxies, cookie jars, keyboard shortcuts, and loading plugins at runtime.
 
 ---
 
@@ -129,7 +129,7 @@ web-debug-toolbox/
 - The HTML preview keeps a white background in both themes, as pages expect.
 
 ### 4.2 State while navigating
-Each tool keeps all its state (inputs, options, results, run status) in a service with `providedIn: 'root'`, using signals. Leaving a tool and coming back MUST keep its state. A run in progress MUST continue while the user is on another tool. State is **not** saved to disk, so it is lost when the app closes.
+Each tool keeps all its state (inputs, options, results, run status) in a service with `providedIn: 'root'`, using signals. Leaving a tool and coming back MUST keep its state. A run in progress MUST continue while the user is on another tool. Results and run status are **not** saved, so they are lost when the app closes. The Request Repeater's **form** (method, URL template, body, values, options, custom headers and the text-to-insert input) **is** saved in the webview's `localStorage` (key `wdt.repeater.form`) on every change and restored at startup; missing or invalid saved fields fall back to the defaults.
 
 ---
 
@@ -265,6 +265,7 @@ The placeholder is **optional**. With no `[PLACEHOLDER]` in the URL or (POST) th
 |---|---|---|
 | Method | `p-select` before the URL: **GET** (default) or **POST** | POST shows the Body field. |
 | URL template | `pInputText` (single line, full width) | Required. May contain `[PLACEHOLDER]` (exact, case-sensitive); every occurrence is replaced. For POST the placeholder may be in the body instead (a body placeholder does not count for GET). A **[PLACEHOLDER]** button next to it inserts the placeholder at the cursor, replacing any selected text (appends if the input was never focused). |
+| Text to insert | `pInputText` (small, monospace) on a row under the URL, with an **Insert into URL** button (`pi pi-arrow-up`, disabled while the input is empty; Enter in the input does the same) | Free text kept at hand, e.g. `%2f%2e%2e%2f`. The button inserts it into the URL template at the cursor, replacing any selected text (appends if the URL input was never focused), and leaves the cursor after it. |
 | Body (POST only) | `pTextarea` (rows 6, monospace), with its own **[PLACEHOLDER]** insert button | Optional, at most 1 MiB. Every `[PLACEHOLDER]` is replaced. Values are URL-encoded in the body only when "URL-encode values" is on **and** the Content-Type is `application/x-www-form-urlencoded`; for any other Content-Type (JSON, XML…) they are inserted as-is. Without a `Content-Type` custom header, a non-empty body is sent with `Content-Type: application/x-www-form-urlencoded` (as `curl -d` does). A hint under the field states the Content-Type that will be sent and how values are inserted. An empty body sends none. The body is kept (but not sent) while GET is selected. |
 | Values | `p-panel` (toggleable from its whole header) holding a `pTextarea` (rows 10, monospace) | One value per line, split on `\n` with any `\r` stripped. The header shows "N values" (after trim and empty-skip if those are on), plus "· not used (no [PLACEHOLDER])" while there is no placeholder. The panel is **folded while there is no placeholder and unfolds when one appears** (and folds again if it is removed); the user can still toggle it. |
 | Options | `p-panel`, collapsible, collapsed by default; the whole header toggles it, and while collapsed it shows a one-line summary of the current options. Importing from cURL does not expand it. | See §7.3 |
@@ -277,7 +278,7 @@ Buttons: **Run** (`pi pi-play`) and **Cancel** (`pi pi-stop`, only visible while
 | Concurrency | `p-inputnumber` | 5 | 1–50 |
 | Delay between requests (ms) | `p-inputnumber` | 0 | 0–60000. The minimum gap between the **start** of one request and the start of the next, across the whole run (not per worker). |
 | Timeout per request (s) | `p-inputnumber` | 10 | 1–300 |
-| URL-encode values | checkbox | on | Percent-encodes every byte that is not unreserved (`A-Z a-z 0-9 - . _ ~`) |
+| URL-encode values | checkbox | **off** | Percent-encodes every byte that is not unreserved (`A-Z a-z 0-9 - . _ ~`). Off by default so values like `%2f%2e%2e%2f` are sent exactly as typed. With it off, a `#` in a value starts the URL fragment, and the fragment is never sent. |
 | Trim values | checkbox | on | Trims whitespace at both ends of each line |
 | Skip empty lines | checkbox | on | Applied after trimming |
 | Follow redirects | checkbox | on | Up to 10 |
@@ -494,6 +495,6 @@ Rows that are pending show a `p-progressspinner` (small) in the Status cell.
 ---
 
 ## 10. Roadmap (not v1)
-HTTP methods other than GET and POST; multipart and file bodies; a placeholder in headers; multiple named placeholders; loading values from a file; export to CSV/JSON and copy as cURL; saving inputs and run history; SOCKS and authenticated proxies; a cookie jar option; keyboard shortcuts; Windows/macOS builds and Linux packages (.deb/AppImage).
+HTTP methods other than GET and POST; multipart and file bodies; a placeholder in headers; multiple named placeholders; loading values from a file; export to CSV/JSON and copy as cURL; run history; SOCKS and authenticated proxies; a cookie jar option; keyboard shortcuts; Windows/macOS builds and Linux packages (.deb/AppImage).
 
 Candidate future tools: JWT decoder, Base64/URL encoder and decoder, hash generator, response diff, header inspector, cURL ↔ request converter, regex tester, local port scanner.

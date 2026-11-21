@@ -63,6 +63,34 @@
           (onClick)="insertPlaceholder(templateInput, 'template')"
         />
       </div>
+      <div class="snippet-row">
+        <input
+          type="text"
+          pInputText
+          class="mono snippet-input"
+          placeholder="Text to insert, e.g. %2f%2e%2e%2f"
+          spellcheck="false"
+          autocomplete="off"
+          aria-label="Text to insert into the URL"
+          [ngModel]="svc.snippet()"
+          (ngModelChange)="svc.snippet.set($event)"
+          (keydown.enter)="insertSnippet(templateInput)"
+          data-testid="snippet-input"
+        />
+        <p-button
+          label="Insert into URL"
+          icon="pi pi-arrow-up"
+          severity="secondary"
+          [outlined]="true"
+          size="small"
+          [disabled]="svc.snippet() === ''"
+          pTooltip="Insert this text into the URL at the cursor (replaces the selected text)"
+          tooltipPosition="top"
+          [showDelay]="400"
+          data-testid="insert-snippet"
+          (onClick)="insertSnippet(templateInput)"
+        />
+      </div>
       @if (templateError(); as err) {
         <small class="field-error">{{ err }}</small>
       } @else if (ignoredValuesWarning(); as warn) {

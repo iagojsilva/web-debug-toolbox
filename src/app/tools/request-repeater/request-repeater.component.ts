@@ -176,10 +176,20 @@ export class RequestRepeaterComponent {
   bodyTouched = false;
 
   insertPlaceholder(input: HTMLInputElement | HTMLTextAreaElement, field: 'template' | 'body'): void {
+    this.insertAtCursor(input, field, PLACEHOLDER);
+  }
+
+  /** Inserts the snippet input's text into the URL template at the cursor. */
+  insertSnippet(input: HTMLInputElement): void {
+    const text = this.svc.snippet();
+    if (text !== '') this.insertAtCursor(input, 'template', text);
+  }
+
+  private insertAtCursor(input: HTMLInputElement | HTMLTextAreaElement, field: 'template' | 'body', text: string): void {
     const touched = field === 'body' ? this.bodyTouched : this.templateTouched;
     const caret = touched
-      ? this.svc.insertPlaceholder(input.selectionStart, input.selectionEnd, field)
-      : this.svc.insertPlaceholder(null, null, field);
+      ? this.svc.insertText(text, input.selectionStart, input.selectionEnd, field)
+      : this.svc.insertText(text, null, null, field);
     // ngModel writes the new value on the next change detection; place the caret after that.
     setTimeout(() => {
       input.focus();

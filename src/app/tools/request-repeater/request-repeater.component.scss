@@ -92,6 +92,22 @@
   font-size: 0.85rem;
 }
 
+.snippet-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin-top: 0.35rem;
+  padding-left: calc(6.5rem + 0.5rem); // line up under the URL input, past the method select
+
+  .snippet-input {
+    flex: 0 1 22rem;
+    min-width: 0;
+    font-size: 0.85rem;
+    padding-top: 0.3rem;
+    padding-bottom: 0.3rem;
+  }
+}
+
 .options-header {
   display: flex;
   align-items: baseline;

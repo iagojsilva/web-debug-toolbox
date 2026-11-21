@@ -1,8 +1,9 @@
-import { Injectable, computed, inject, linkedSignal, signal } from '@angular/core';
+import { Injectable, computed, effect, inject, linkedSignal, signal } from '@angular/core';
 import { SettingsService } from '../../core/settings/settings.service';
 import { TauriService, toAppError } from '../../core/tauri.service';
 import { computeAnomalies } from './anomaly';
 import { CurlImport } from './curl-import';
+import { REPEATER_STORAGE, loadRepeaterForm, saveRepeaterForm } from './repeater-persistence';
 import {
   effectiveHeaders,
   hasErrors,
@@ -54,6 +55,7 @@ function statusClass(result: RepeaterResult): keyof StatusCounters | null {
 export class RequestRepeaterService {
   private readonly tauri = inject(TauriService);
   private readonly settingsService = inject(SettingsService);
+  private readonly storage = inject(REPEATER_STORAGE);
 
   // ---- Form state ----
   readonly template = signal('');
@@ -64,7 +66,34 @@ export class RequestRepeaterService {
   readonly options = signal<RepeaterFormOptions>({ ...DEFAULT_FORM_OPTIONS });
   readonly headers = signal<HeaderRow[]>([]);
   readonly optionsCollapsed = signal(true);
+  /** Text the user keeps at hand to insert into the URL (e.g. `%2f%2e%2e%2f`). */
+  readonly snippet = signal('');
   private nextHeaderId = 1;
+
+  constructor() {
+    // Restore the form saved when the app last closed, then save every change (results are not saved).
+    const saved = loadRepeaterForm(this.storage);
+    if (saved) {
+      this.template.set(saved.template);
+      this.method.set(saved.method);
+      this.bodyText.set(saved.bodyText);
+      this.valuesText.set(saved.valuesText);
+      this.options.set(saved.options);
+      this.headers.set(saved.headers.map((h) => ({ id: this.nextHeaderId++, ...h })));
+      this.snippet.set(saved.snippet);
+    }
+    effect(() =>
+      saveRepeaterForm(this.storage, {
+        template: this.template(),
+        method: this.method(),
+        bodyText: this.bodyText(),
+        valuesText: this.valuesText(),
+        options: this.options(),
+        headers: this.headers().map(({ name, value }) => ({ name, value })),
+        snippet: this.snippet(),
+      }),
+    );
+  }
 
   // ---- Run state ----
   readonly rows = signal<RepeaterRow[]>([]);
@@ -197,12 +226,17 @@ export class RequestRepeaterService {
    * after the inserted placeholder.
    */
   insertPlaceholder(start: number | null, end: number | null, field: 'template' | 'body' = 'template'): number {
+    return this.insertText(PLACEHOLDER, start, end, field);
+  }
+
+  /** Same as {@link insertPlaceholder}, for any text (e.g. the snippet input). */
+  insertText(insert: string, start: number | null, end: number | null, field: 'template' | 'body' = 'template'): number {
     const target = field === 'body' ? this.bodyText : this.template;
     const text = target();
     const from = start === null ? text.length : Math.max(0, Math.min(start, text.length));
     const to = end === null ? from : Math.max(from, Math.min(end, text.length));
-    target.set(text.slice(0, from) + PLACEHOLDER + text.slice(to));
-    return from + PLACEHOLDER.length;
+    target.set(text.slice(0, from) + insert + text.slice(to));
+    return from + insert.length;
   }
 
   /** Spec helper: same processing as the backend (strip \r, split \n, trim, skip empty). */

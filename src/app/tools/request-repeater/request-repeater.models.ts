@@ -116,7 +116,7 @@ export const DEFAULT_FORM_OPTIONS: RepeaterFormOptions = {
   concurrency: 5,
   delayMs: 0,
   timeoutSecs: 10,
-  urlEncode: true,
+  urlEncode: false,
   trimValues: true,
   skipEmpty: true,
   followRedirects: true,

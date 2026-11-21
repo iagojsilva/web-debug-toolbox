@@ -4,6 +4,8 @@ import { TauriService } from '../../core/tauri.service';
 import { parseCurl } from './curl-import';
 import { RepeaterEvent, RepeaterRequest, RepeaterResult } from './request-repeater.models';
 import { VALUES_REQUIRED } from './repeater-form';
+import { REPEATER_FORM_KEY, REPEATER_STORAGE } from './repeater-persistence';
+import { memoryStorage } from './repeater-persistence.spec';
 import { RequestRepeaterService } from './request-repeater.service';
 
 function result(value: string, status: number | null, extra: Partial<RepeaterResult> = {}): RepeaterResult {
@@ -30,6 +32,7 @@ function result(value: string, status: number | null, extra: Partial<RepeaterRes
 
 describe('RequestRepeaterService', () => {
   let service: RequestRepeaterService;
+  let storage: Storage;
   let invoke: jasmine.Spy;
   let onMessage: ((m: RepeaterEvent) => void) | undefined;
   const fakeChannel = { id: 'fake-channel' };
@@ -54,8 +57,12 @@ describe('RequestRepeaterService', () => {
       }),
     };
 
+    storage = memoryStorage();
     TestBed.configureTestingModule({
-      providers: [{ provide: TauriService, useValue: tauriMock }],
+      providers: [
+        { provide: TauriService, useValue: tauriMock },
+        { provide: REPEATER_STORAGE, useFactory: () => storage },
+      ],
     });
     service = TestBed.inject(RequestRepeaterService);
   });
@@ -409,6 +416,58 @@ describe('RequestRepeaterService', () => {
       await service.run();
       expect(service.runUsesValues()).toBeTrue();
       expect(service.rows().map((r) => r.value)).toEqual(['a']);
+    });
+  });
+
+  describe('persistence', () => {
+    it('defaults to URL encoding off', () => {
+      expect(service.options().urlEncode).toBeFalse();
+    });
+
+    it('saves the form (not the results) and restores it in a new service', () => {
+      service.template.set('https://x.test/[PLACEHOLDER]');
+      service.method.set('POST');
+      service.bodyText.set('a=[PLACEHOLDER]');
+      service.valuesText.set('1\n2');
+      service.patchOptions({ urlEncode: true, concurrency: 7 });
+      service.addHeader();
+      service.updateHeader(service.headers()[0].id, { name: 'Cookie', value: 's=1' });
+      service.snippet.set('%2f%2e%2e%2f');
+      TestBed.tick();
+      expect(JSON.parse(storage.getItem(REPEATER_FORM_KEY)!).template).toBe('https://x.test/[PLACEHOLDER]');
+
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({
+        providers: [
+          { provide: TauriService, useValue: { invoke, createChannel: () => fakeChannel } },
+          { provide: REPEATER_STORAGE, useValue: storage },
+        ],
+      });
+      const restored = TestBed.inject(RequestRepeaterService);
+      expect(restored.template()).toBe('https://x.test/[PLACEHOLDER]');
+      expect(restored.method()).toBe('POST');
+      expect(restored.bodyText()).toBe('a=[PLACEHOLDER]');
+      expect(restored.valuesText()).toBe('1\n2');
+      expect(restored.options().urlEncode).toBeTrue();
+      expect(restored.options().concurrency).toBe(7);
+      expect(restored.headers().map(({ name, value }) => ({ name, value }))).toEqual([{ name: 'Cookie', value: 's=1' }]);
+      expect(restored.snippet()).toBe('%2f%2e%2e%2f');
+      expect(restored.rows()).toEqual([]);
+      // Restored header rows get fresh, unique ids.
+      restored.addHeader();
+      expect(new Set(restored.headers().map((h) => h.id)).size).toBe(2);
+    });
+  });
+
+  describe('insertText', () => {
+    it('inserts any text at the caret, replacing the selection', () => {
+      service.template.set('https://x.test/a/b');
+      const caret = service.insertText('%2f%2e%2e%2f', 16, 17);
+      // Characters 16-17 are the "/" between a and b: it is replaced.
+      expect(service.template()).toBe('https://x.test/a%2f%2e%2e%2fb');
+      expect(caret).toBe(16 + 12);
+      service.insertText('X', null, null);
+      expect(service.template()).toBe('https://x.test/a%2f%2e%2e%2fbX');
     });
   });
 

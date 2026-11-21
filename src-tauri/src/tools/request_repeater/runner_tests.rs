@@ -119,7 +119,9 @@ fn duplicates_are_kept() {
 
 #[test]
 fn prepares_encoded_urls_with_indexes() {
-    let prepared = validate(&request("http://h/[PLACEHOLDER]", &["a b/c", "", " d "])).unwrap();
+    let mut req = request("http://h/[PLACEHOLDER]", &["a b/c", "", " d "]);
+    req.options.url_encode = true;
+    let prepared = validate(&req).unwrap();
     assert_eq!(
         prepared,
         vec![
@@ -477,12 +479,9 @@ fn post(template: &str, body: Option<&str>, values: &[&str]) -> RepeaterRequest 
 
 #[test]
 fn post_substitutes_in_body_and_url_encodes_form_values() {
-    let prepared = validate(&post(
-        "http://h/login",
-        Some("user=[PLACEHOLDER]&x=1"),
-        &["a b&c"],
-    ))
-    .unwrap();
+    let mut req = post("http://h/login", Some("user=[PLACEHOLDER]&x=1"), &["a b&c"]);
+    req.options.url_encode = true;
+    let prepared = validate(&req).unwrap();
     assert_eq!(prepared[0].method, HttpMethod::Post);
     assert_eq!(prepared[0].url, "http://h/login");
     assert_eq!(prepared[0].body.as_deref(), Some("user=a%20b%26c&x=1"));
@@ -578,4 +577,11 @@ fn default_content_type_is_added_only_without_a_custom_one() {
             .count(),
         1
     );
+}
+
+#[test]
+fn url_encoding_is_off_by_default() {
+    assert!(!RepeaterOptions::default().url_encode);
+    let prepared = validate(&request("http://h/[PLACEHOLDER]", &["%2f%2e%2e%2f"])).unwrap();
+    assert_eq!(prepared[0].url, "http://h/%2f%2e%2e%2f");
 }
