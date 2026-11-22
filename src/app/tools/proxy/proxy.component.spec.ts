@@ -1,7 +1,10 @@
 import { TestBed } from '@angular/core/testing';
+import { Router, provideRouter } from '@angular/router';
 import { MenuItem } from 'primeng/api';
 import { TauriService } from '../../core/tauri.service';
 import { memoryStorage } from '../request-repeater/repeater-persistence.spec';
+import { REPEATER_STORAGE } from '../request-repeater/repeater-persistence';
+import { RequestRepeaterService } from '../request-repeater/request-repeater.service';
 import { PROXY_STORAGE } from './proxy-config';
 import { newEntry } from './proxy-history';
 import { req } from './proxy-history.spec';
@@ -22,6 +25,8 @@ describe('ProxyComponent context menu', () => {
       providers: [
         { provide: TauriService, useValue: { invoke, createChannel: () => ({}) } },
         { provide: PROXY_STORAGE, useFactory: () => memoryStorage() },
+        { provide: REPEATER_STORAGE, useFactory: () => memoryStorage() },
+        provideRouter([]),
       ],
     });
     component = TestBed.createComponent(ProxyComponent).componentInstance;
@@ -29,9 +34,12 @@ describe('ProxyComponent context menu', () => {
 
   const labels = (items: MenuItem[]) => items.filter((i) => !i.separator).map((i) => i.label);
 
+  const item = (items: MenuItem[], label: string) => items.find((i) => i.label === label)!;
+
   it('offers the host, its subdomains and copying the URL', () => {
     const entry = newEntry(1, req(1, 'https://api.example.com:8443/x'));
-    const items = component.contextItems(entry);
+    const items = component.contextItems(entry).slice(2); // after "Send to Repeater"
+    expect(labels(component.contextItems(entry))[0]).toBe('Send to Repeater');
     expect(labels(items)).toEqual([
       'Add api.example.com to scope',
       'Add example.com and subdomains to scope',
@@ -48,14 +56,39 @@ describe('ProxyComponent context menu', () => {
 
   it('disables what is already in scope and offers removing matching patterns', () => {
     component.svc.addToScope('*.example.com');
+    const subs = 'Add example.com and subdomains to scope';
     let items = component.contextItems(newEntry(1, req(1, 'https://api.example.com/')));
-    expect(items[1].disabled).toBeFalse(); // example.com itself is missing
+    expect(item(items, subs).disabled).toBeFalse(); // example.com itself is missing
     component.svc.addToScope('example.com');
     items = component.contextItems(newEntry(1, req(1, 'https://api.example.com/')));
-    expect(items[1].disabled).toBeTrue();
+    expect(item(items, subs).disabled).toBeTrue();
     const remove = items.find((i) => i.label === 'Remove *.example.com from scope')!;
     remove.command!({});
     expect(component.svc.scope()).toEqual(['example.com']);
+  });
+
+  it('sends a request to the repeater and opens it', () => {
+    const router = TestBed.inject(Router);
+    spyOn(router, 'navigate').and.resolveTo(true);
+    const repeater = TestBed.inject(RequestRepeaterService);
+    const entry = newEntry(1, req(1, 'https://api.example.com/v1/me', 'DELETE'));
+
+    item(component.contextItems(entry), 'Send to Repeater').command!({});
+    expect(repeater.template()).toBe('https://api.example.com/v1/me');
+    expect(repeater.method()).toBe('DELETE');
+    expect(repeater.headers().map((h) => h.name)).toEqual(['Accept']);
+    expect(repeater.importNotice()?.text).toBe('Loaded DELETE https://api.example.com/v1/me from the Proxy.');
+    expect(router.navigate).toHaveBeenCalledWith(['/tools/request-repeater']);
+  });
+
+  it('does not overwrite the repeater while it runs', () => {
+    const router = TestBed.inject(Router);
+    spyOn(router, 'navigate');
+    const repeater = TestBed.inject(RequestRepeaterService);
+    repeater.running.set(true);
+    component.sendToRepeater(newEntry(1, req(1)));
+    expect(component.svc.error()).toContain('Request Repeater is running');
+    expect(router.navigate).not.toHaveBeenCalled();
   });
 
   it('adds typed patterns on Enter and keeps invalid input', () => {

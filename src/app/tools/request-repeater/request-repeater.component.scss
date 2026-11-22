@@ -333,3 +333,12 @@ tr.anomaly > td:first-child {
     width: 100%;
   }
 }
+
+.mono-break {
+  word-break: break-all;
+}
+
+.import-warnings {
+  margin: 0.35rem 0 0;
+  padding-left: 1.2rem;
+}

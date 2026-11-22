@@ -103,6 +103,8 @@ export class RequestRepeaterService {
   readonly runId = signal<string | null>(null);
   readonly summary = signal<RunSummary | null>(null);
   readonly runError = signal<string | null>(null);
+  /** Shown after another tool loaded a request into the form (e.g. "Send to Repeater"). */
+  readonly importNotice = signal<{ text: string; warnings: string[] } | null>(null);
   readonly selectedIndex = signal<number | null>(null);
   readonly filter = signal<ResultFilter>('all');
 
@@ -210,15 +212,24 @@ export class RequestRepeaterService {
    * Fills the form from a parsed curl command: replaces the URL template and the custom headers,
    * and applies the options the command sets. Values and results are left alone.
    */
-  applyCurlImport(imp: CurlImport): void {
+  /** Loads imported inputs into the form; does nothing (returns false) while a run is going. */
+  applyCurlImport(imp: CurlImport): boolean {
     if (this.running()) {
-      return;
+      return false;
     }
     this.template.set(imp.url);
     this.method.set(imp.method);
     this.bodyText.set(imp.body ?? '');
     this.headers.set(imp.headers.map((h) => ({ id: this.nextHeaderId++, name: h.name, value: h.value })));
     this.patchOptions(imp.options);
+    return true;
+  }
+
+  /** {@link applyCurlImport} from another tool, with a notice naming where it came from. */
+  importFrom(imp: CurlImport, source: string): boolean {
+    if (!this.applyCurlImport(imp)) return false;
+    this.importNotice.set({ text: `Loaded ${imp.method} ${imp.url} from ${source}.`, warnings: imp.warnings });
+    return true;
   }
 
   /**

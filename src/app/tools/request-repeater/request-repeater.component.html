@@ -9,6 +9,25 @@
     <p>{{ toolDescription }}</p>
   </header>
 
+  @if (svc.importNotice(); as notice) {
+    <p-message
+      [severity]="notice.warnings.length ? 'warn' : 'info'"
+      [closable]="true"
+      (onClose)="svc.importNotice.set(null)"
+      styleClass="run-error"
+      data-testid="import-notice"
+    >
+      <div class="mono-break">{{ notice.text }}</div>
+      @if (notice.warnings.length) {
+        <ul class="import-warnings">
+          @for (w of notice.warnings; track $index) {
+            <li>{{ w }}</li>
+          }
+        </ul>
+      }
+    </p-message>
+  }
+
   @if (svc.runError(); as err) {
     <p-message severity="error" styleClass="run-error">{{ err }}</p-message>
   }

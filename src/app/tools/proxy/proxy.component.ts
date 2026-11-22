@@ -1,4 +1,5 @@
 import { Component, computed, inject, signal } from '@angular/core';
+import { Router } from '@angular/router';
 import { MenuItem } from 'primeng/api';
 import { FormsModule } from '@angular/forms';
 import { ButtonModule } from 'primeng/button';
@@ -16,8 +17,10 @@ import { TagModule } from 'primeng/tag';
 import { TooltipModule } from 'primeng/tooltip';
 import { TOOLS } from '../../core/tool-registry';
 import { TagSeverity, formatSize, mediaType } from '../request-repeater/format';
+import { RequestRepeaterService } from '../request-repeater/request-repeater.service';
 import { entryStatusLabel, headerValue } from './proxy-history';
 import { hostMatches, subdomainPattern } from './proxy-scope';
+import { toRepeaterImport } from './send-to-repeater';
 import { PROXY_MAGIC_HOST, ProxyEntry } from './proxy.models';
 import { ProxyService } from './proxy.service';
 import { ProxyDetailComponent } from './proxy-detail/proxy-detail.component';
@@ -48,6 +51,8 @@ const VIRTUAL_SCROLL_THRESHOLD = 200;
 })
 export class ProxyComponent {
   readonly svc = inject(ProxyService);
+  private readonly repeater = inject(RequestRepeaterService);
+  private readonly router = inject(Router);
 
   private readonly tool = TOOLS.find((t) => t.id === 'proxy');
   readonly toolName = this.tool?.name ?? 'Proxy';
@@ -99,11 +104,18 @@ export class ProxyComponent {
     this.menuItems.set(entry ? this.contextItems(entry) : []);
   }
 
-  /** Add the host / its domain and subdomains to the scope, remove patterns matching it, copy the URL. */
+  /** Send to the repeater, add the host / its domain and subdomains to the scope, remove patterns matching it, copy the URL. */
   contextItems(entry: ProxyEntry): MenuItem[] {
     const host = entry.hostname;
     const scope = this.svc.scope();
-    const items: MenuItem[] = [];
+    const items: MenuItem[] = [
+      {
+        label: 'Send to Repeater',
+        icon: 'pi pi-replay',
+        command: () => this.sendToRepeater(entry),
+      },
+      { separator: true },
+    ];
     if (host) {
       items.push({
         label: `Add ${host} to scope`,
@@ -133,6 +145,16 @@ export class ProxyComponent {
     }
     items.push({ label: 'Copy URL', icon: 'pi pi-copy', command: () => this.copy(entry.request.url) });
     return items;
+  }
+
+  /** Loads the request into the Request Repeater's form and opens it. */
+  sendToRepeater(entry: ProxyEntry): void {
+    if (this.repeater.running()) {
+      this.svc.error.set('The Request Repeater is running; wait for it to finish or cancel it first');
+      return;
+    }
+    this.repeater.importFrom(toRepeaterImport(entry.request), 'the Proxy');
+    void this.router.navigate(['/tools/request-repeater']);
   }
 
   addScopeInput(): void {
