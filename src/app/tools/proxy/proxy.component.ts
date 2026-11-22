@@ -1,7 +1,10 @@
-import { Component, computed, inject } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
+import { MenuItem } from 'primeng/api';
 import { FormsModule } from '@angular/forms';
 import { ButtonModule } from 'primeng/button';
 import { CheckboxModule } from 'primeng/checkbox';
+import { ChipModule } from 'primeng/chip';
+import { ContextMenuModule } from 'primeng/contextmenu';
 import { IconFieldModule } from 'primeng/iconfield';
 import { InputIconModule } from 'primeng/inputicon';
 import { InputNumberModule } from 'primeng/inputnumber';
@@ -14,6 +17,7 @@ import { TooltipModule } from 'primeng/tooltip';
 import { TOOLS } from '../../core/tool-registry';
 import { TagSeverity, formatSize, mediaType } from '../request-repeater/format';
 import { entryStatusLabel, headerValue } from './proxy-history';
+import { hostMatches, subdomainPattern } from './proxy-scope';
 import { PROXY_MAGIC_HOST, ProxyEntry } from './proxy.models';
 import { ProxyService } from './proxy.service';
 import { ProxyDetailComponent } from './proxy-detail/proxy-detail.component';
@@ -26,6 +30,8 @@ const VIRTUAL_SCROLL_THRESHOLD = 200;
     FormsModule,
     ButtonModule,
     CheckboxModule,
+    ChipModule,
+    ContextMenuModule,
     IconFieldModule,
     InputIconModule,
     InputNumberModule,
@@ -61,6 +67,11 @@ export class ProxyComponent {
     return port === null ? null : `127.0.0.1:${port}`;
   });
 
+  /** Items of the right-click menu, built for the row that was clicked. */
+  readonly menuItems = signal<MenuItem[]>([]);
+  /** The "add a host to scope" input. */
+  readonly scopeInput = signal('');
+
   readonly trackEntry = (_: number, e: ProxyEntry): number => e.key;
   readonly statusLabel = entryStatusLabel;
   readonly formatSize = formatSize;
@@ -82,6 +93,59 @@ export class ProxyComponent {
   onSelectionChange(entry: ProxyEntry | ProxyEntry[] | null | undefined): void {
     const e = Array.isArray(entry) ? entry[0] : entry;
     this.svc.selectedKey.set(e?.key ?? null);
+  }
+
+  onContextMenu(entry: ProxyEntry | null | undefined): void {
+    this.menuItems.set(entry ? this.contextItems(entry) : []);
+  }
+
+  /** Add the host / its domain and subdomains to the scope, remove patterns matching it, copy the URL. */
+  contextItems(entry: ProxyEntry): MenuItem[] {
+    const host = entry.hostname;
+    const scope = this.svc.scope();
+    const items: MenuItem[] = [];
+    if (host) {
+      items.push({
+        label: `Add ${host} to scope`,
+        icon: 'pi pi-plus-circle',
+        disabled: scope.includes(host),
+        command: () => this.svc.addToScope(host),
+      });
+      const sub = subdomainPattern(host);
+      if (sub) {
+        // The domain itself as well: `*.example.com` alone does not match `example.com`.
+        const domain = sub.slice(2);
+        items.push({
+          label: `Add ${domain} and subdomains to scope`,
+          icon: 'pi pi-sitemap',
+          disabled: scope.includes(domain) && scope.includes(sub),
+          command: () => this.svc.addToScope(domain) && this.svc.addToScope(sub),
+        });
+      }
+      for (const p of scope.filter((p) => hostMatches(p, host))) {
+        items.push({
+          label: `Remove ${p} from scope`,
+          icon: 'pi pi-minus-circle',
+          command: () => this.svc.removeFromScope(p),
+        });
+      }
+      items.push({ separator: true });
+    }
+    items.push({ label: 'Copy URL', icon: 'pi pi-copy', command: () => this.copy(entry.request.url) });
+    return items;
+  }
+
+  addScopeInput(): void {
+    if (this.scopeInput().trim() === '') return;
+    if (this.svc.addToScope(this.scopeInput())) this.scopeInput.set('');
+  }
+
+  private async copy(text: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch (e) {
+      console.warn('Clipboard write failed', e);
+    }
   }
 
   async copyCaPath(): Promise<void> {

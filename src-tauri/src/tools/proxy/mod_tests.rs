@@ -51,6 +51,7 @@ fn config_defaults() {
     let c: ProxyConfig =
         serde_json::from_str(r#"{"port":9000,"acceptInvalidCerts":true}"#).unwrap();
     assert_eq!((c.port, c.accept_invalid_certs), (9000, true));
+    assert!(c.scope.is_empty());
 }
 
 #[test]
@@ -64,4 +65,15 @@ fn events_serialize_with_a_type_tag() {
     let v = serde_json::to_value(e).unwrap();
     assert_eq!(v["type"], "failed");
     assert_eq!(v["durationMs"], 5);
+}
+
+#[test]
+fn scope_is_shared_with_the_running_proxy() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = ProxyState::new(dir.path().to_path_buf());
+    let shared = Arc::clone(&state.scope);
+    state.set_scope(vec!["a.test".into()]);
+    assert_eq!(*shared.read().unwrap(), vec!["a.test".to_string()]);
+    let c: ProxyConfig = serde_json::from_str(r#"{"scope":["x.test"]}"#).unwrap();
+    assert_eq!(c.scope, vec!["x.test"]);
 }

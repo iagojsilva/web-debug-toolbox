@@ -29,6 +29,7 @@ use tokio_util::sync::CancellationToken;
 use super::ca::CertAuthority;
 use super::capture::{captured_body, BodyRecorder, MAX_CAPTURE};
 use super::models::{CapturedRequest, CapturedResponse, HeaderPair, ProxyEvent};
+use super::scope::{in_scope, SharedScope};
 use crate::error::error_chain;
 
 pub type EventSink = Arc<dyn Fn(ProxyEvent) + Send + Sync>;
@@ -45,6 +46,8 @@ pub struct ProxyContext {
     pub sink: EventSink,
     /// Port the proxy listens on (requests to itself are answered locally, not forwarded).
     pub port: u16,
+    /// Hosts whose requests are recorded (all when empty); read on every request.
+    pub scope: SharedScope,
     next_id: AtomicU64,
 }
 
@@ -54,18 +57,30 @@ impl ProxyContext {
         ca: Arc<CertAuthority>,
         sink: EventSink,
         port: u16,
+        scope: SharedScope,
     ) -> Self {
         ProxyContext {
             client,
             ca,
             sink,
             port,
+            scope,
             next_id: AtomicU64::new(1),
         }
     }
 
     fn emit(&self, event: ProxyEvent) {
         (self.sink)(event);
+    }
+
+    /// Whether a request to `url` is recorded (its host is in scope).
+    pub fn records(&self, url: &str) -> bool {
+        let host = url::Url::parse(url)
+            .ok()
+            .and_then(|u| u.host_str().map(str::to_string))
+            .unwrap_or_default();
+        let scope = self.scope.read().unwrap_or_else(|e| e.into_inner());
+        in_scope(&scope, &host)
     }
 }
 
@@ -291,35 +306,45 @@ async fn forward(
     ctx: &Arc<ProxyContext>,
 ) -> Response<ProxyBody> {
     let started = Instant::now();
-    let id = ctx.next_id.fetch_add(1, Ordering::Relaxed);
+    // Out-of-scope requests are forwarded the same way, but nothing is recorded or reported.
+    let record = ctx.records(&url);
+    let id = if record {
+        ctx.next_id.fetch_add(1, Ordering::Relaxed)
+    } else {
+        0
+    };
     let (parts, body) = req.into_parts();
     let elapsed = |started: Instant| started.elapsed().as_millis() as u64;
 
     let body_result = body.collect().await.map(|c| c.to_bytes());
     let body_bytes = body_result.as_ref().cloned().unwrap_or_default();
     let shown = &body_bytes[..body_bytes.len().min(MAX_CAPTURE)];
-    ctx.emit(ProxyEvent::Request {
-        request: CapturedRequest {
-            id,
-            started_at: now_ms(),
-            method: parts.method.to_string(),
-            url: url.clone(),
-            headers: header_pairs(&parts.headers),
-            body: captured_body(
-                shown,
-                body_bytes.len() as u64,
-                header_str(&parts.headers, &header::CONTENT_ENCODING),
-                header_str(&parts.headers, &header::CONTENT_TYPE),
-            ),
-        },
-    });
-    let fail = |error: String, status: StatusCode| {
-        ctx.emit(ProxyEvent::Failed {
-            id,
-            error: error.clone(),
-            duration_ms: elapsed(started),
-            response: None,
+    if record {
+        ctx.emit(ProxyEvent::Request {
+            request: CapturedRequest {
+                id,
+                started_at: now_ms(),
+                method: parts.method.to_string(),
+                url: url.clone(),
+                headers: header_pairs(&parts.headers),
+                body: captured_body(
+                    shown,
+                    body_bytes.len() as u64,
+                    header_str(&parts.headers, &header::CONTENT_ENCODING),
+                    header_str(&parts.headers, &header::CONTENT_TYPE),
+                ),
+            },
         });
+    }
+    let fail = |error: String, status: StatusCode| {
+        if record {
+            ctx.emit(ProxyEvent::Failed {
+                id,
+                error: error.clone(),
+                duration_ms: elapsed(started),
+                response: None,
+            });
+        }
         text_response(status, &format!("Web Debug Toolbox proxy: {error}"))
     };
 
@@ -361,7 +386,7 @@ async fn forward(
         || status.is_informational();
     let tee = Tee {
         inner: Box::pin(resp.bytes_stream()),
-        state: Some(TeeState {
+        state: record.then(|| TeeState {
             id,
             recorder: BodyRecorder::default(),
             status: status.as_u16(),

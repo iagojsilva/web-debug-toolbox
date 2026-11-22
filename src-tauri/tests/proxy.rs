@@ -3,7 +3,7 @@
 
 use std::convert::Infallible;
 use std::io::Write;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -27,15 +27,21 @@ struct Proxy {
     events: mpsc::UnboundedReceiver<ProxyEvent>,
     token: CancellationToken,
     ca: Arc<CertAuthority>,
+    scope: Arc<RwLock<Vec<String>>>,
     _dir: tempfile::TempDir,
 }
 
 async fn start_proxy(accept_invalid_certs: bool) -> Proxy {
+    start_scoped_proxy(accept_invalid_certs, Vec::new()).await
+}
+
+async fn start_scoped_proxy(accept_invalid_certs: bool, scope: Vec<String>) -> Proxy {
     let dir = tempfile::tempdir().unwrap();
     let ca = Arc::new(CertAuthority::load_or_create(dir.path()).unwrap());
     let config = ProxyConfig {
         port: 0,
         accept_invalid_certs,
+        scope: Vec::new(),
     };
     let client = upstream_client(&config, &AppSettings::default()).unwrap();
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
@@ -45,13 +51,21 @@ async fn start_proxy(accept_invalid_certs: bool) -> Proxy {
         let _ = tx.send(e);
     });
     let token = CancellationToken::new();
-    let ctx = Arc::new(ProxyContext::new(client, Arc::clone(&ca), sink, port));
+    let scope = Arc::new(RwLock::new(scope));
+    let ctx = Arc::new(ProxyContext::new(
+        client,
+        Arc::clone(&ca),
+        sink,
+        port,
+        Arc::clone(&scope),
+    ));
     tokio::spawn(serve(listener, ctx, token.clone()));
     Proxy {
         port,
         events,
         token,
         ca,
+        scope,
         _dir: dir,
     }
 }
@@ -318,6 +332,62 @@ async fn https_upstream_with_an_invalid_certificate_fails_unless_accepted() {
 }
 
 #[tokio::test]
+async fn only_in_scope_hosts_are_recorded_but_everything_is_forwarded() {
+    let upstream = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("ok"))
+        .expect(3)
+        .mount(&upstream)
+        .await;
+    let port = upstream.address().port();
+    let mut p = start_scoped_proxy(false, vec!["localhost".into()]).await;
+    let client = browser(&p);
+
+    // 127.0.0.1 is out of scope: forwarded, not recorded.
+    let out = client
+        .get(format!("http://127.0.0.1:{port}/out"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(out.text().await.unwrap(), "ok");
+    // localhost is in scope.
+    client
+        .get(format!("http://localhost:{port}/in"))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    let ProxyEvent::Request { request } = next_event(&mut p).await else {
+        panic!("expected a request event")
+    };
+    assert_eq!(request.url, format!("http://localhost:{port}/in"));
+    assert_eq!(request.id, 1);
+    assert!(matches!(
+        next_event(&mut p).await,
+        ProxyEvent::Response { id: 1, .. }
+    ));
+
+    // Scope changes apply to the running proxy.
+    *p.scope.write().unwrap() = vec!["127.0.0.*".into()];
+    client
+        .get(format!("http://127.0.0.1:{port}/now-in"))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    let ProxyEvent::Request { request } = next_event(&mut p).await else {
+        panic!("expected a request event")
+    };
+    assert!(request.url.ends_with("/now-in"));
+    next_event(&mut p).await;
+    assert!(p.events.try_recv().is_err());
+}
+
+#[tokio::test]
 async fn stops_listening_when_cancelled() {
     let p = start_proxy(false).await;
     p.token.cancel();
@@ -350,10 +420,15 @@ async fn real_chrome_goes_through_the_proxy() {
         .await
         .unwrap();
     let dom = String::from_utf8_lossy(&out.stdout);
-    assert!(dom.contains("Example Domain"), "dom: {dom}\nstderr: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        dom.contains("Example Domain"),
+        "dom: {dom}\nstderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 
     let mut seen = Vec::new();
-    while let Ok(Some(e)) = tokio::time::timeout(Duration::from_millis(500), p.events.recv()).await {
+    while let Ok(Some(e)) = tokio::time::timeout(Duration::from_millis(500), p.events.recv()).await
+    {
         seen.push(e);
     }
     assert!(seen.iter().any(|e| matches!(e,

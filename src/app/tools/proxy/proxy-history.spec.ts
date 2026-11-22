@@ -46,6 +46,7 @@ describe('proxy history', () => {
     expect(e.state).toBe('pending');
     expect(e.host).toBe('example.com');
     expect(e.path).toBe('/p/1?q=1');
+    expect(e.hostname).toBe('example.com');
     expect(entryStatusLabel(e)).toBe('…');
   });
 

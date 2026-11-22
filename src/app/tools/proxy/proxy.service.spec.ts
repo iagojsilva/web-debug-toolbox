@@ -54,6 +54,8 @@ describe('ProxyService', () => {
           return Promise.resolve(backendStatus);
         case 'proxy_open_browser':
           return Promise.resolve('chromium');
+        case 'proxy_set_scope':
+          return Promise.resolve(args!['scope']);
         default:
           return Promise.reject({ kind: 'internal', message: `unexpected ${cmd}` });
       }
@@ -61,11 +63,11 @@ describe('ProxyService', () => {
   });
 
   it('starts with the saved config and records events', async () => {
-    storage.setItem(PROXY_CONFIG_KEY, JSON.stringify({ port: 9001, acceptInvalidCerts: true }));
+    storage.setItem(PROXY_CONFIG_KEY, JSON.stringify({ port: 9001, acceptInvalidCerts: true, scope: ['a.test'] }));
     const svc = create();
     await svc.start();
     expect(invoke).toHaveBeenCalledWith('proxy_start', {
-      config: { port: 9001, acceptInvalidCerts: true },
+      config: { port: 9001, acceptInvalidCerts: true, scope: ['a.test'] },
       onEvent: { id: 'channel' },
     });
     expect(svc.running()).toBeTrue();
@@ -100,7 +102,7 @@ describe('ProxyService', () => {
     svc.setPort(8081);
     svc.setAcceptInvalidCerts(true);
     TestBed.tick();
-    expect(JSON.parse(storage.getItem(PROXY_CONFIG_KEY)!)).toEqual({ port: 8081, acceptInvalidCerts: true });
+    expect(JSON.parse(storage.getItem(PROXY_CONFIG_KEY)!)).toEqual({ port: 8081, acceptInvalidCerts: true, scope: [] });
   });
 
   it('stops, and keeps the history across a restart', async () => {
@@ -144,6 +146,42 @@ describe('ProxyService', () => {
     // Keys keep growing after a clear.
     onMessage!({ type: 'request', request: req(3) });
     expect(svc.entries()[0].key).toBe(3);
+  });
+
+  it('adds, removes and clears scope hosts, applying them to the backend', async () => {
+    const svc = create();
+    await svc.start();
+    onMessage!({ type: 'request', request: req(1, 'https://a.test/x') });
+    onMessage!({ type: 'request', request: req(2, 'https://api.b.test:8443/y') });
+
+    expect(svc.addToScope('https://A.test/path')).toBeTrue();
+    expect(svc.scope()).toEqual(['a.test']);
+    expect(invoke).toHaveBeenCalledWith('proxy_set_scope', { scope: ['a.test'] });
+    // Earlier out-of-scope entries are hidden, not deleted.
+    expect(svc.visibleEntries().map((e) => e.id)).toEqual([1]);
+    expect(svc.outOfScopeCount()).toBe(1);
+
+    expect(svc.addToScope('*.b.test')).toBeTrue();
+    expect(svc.addToScope('a.test')).toBeTrue(); // already there
+    expect(svc.scope()).toEqual(['a.test', '*.b.test']);
+    expect(svc.visibleEntries().length).toBe(2);
+
+    svc.removeFromScope('a.test');
+    expect(svc.visibleEntries().map((e) => e.id)).toEqual([2]);
+    TestBed.tick();
+    expect(JSON.parse(storage.getItem(PROXY_CONFIG_KEY)!).scope).toEqual(['*.b.test']);
+
+    svc.clearScope();
+    expect(invoke).toHaveBeenCalledWith('proxy_set_scope', { scope: [] });
+    expect(svc.entries().length).toBe(2);
+    expect(svc.outOfScopeCount()).toBe(0);
+  });
+
+  it('rejects invalid scope patterns', () => {
+    const svc = create();
+    expect(svc.addToScope('not a host')).toBeFalse();
+    expect(svc.error()).toContain('not a host name');
+    expect(svc.scope()).toEqual([]);
   });
 
   it('reports the browser that was opened, or why not', async () => {

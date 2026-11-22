@@ -83,5 +83,8 @@ fn spki_hash_matches_openssl() {
         ))
         .output()
         .unwrap();
-    assert_eq!(String::from_utf8(out.stdout).unwrap().trim(), ca.spki_sha256_base64());
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap().trim(),
+        ca.spki_sha256_base64()
+    );
 }

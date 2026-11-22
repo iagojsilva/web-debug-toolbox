@@ -4,10 +4,12 @@ export interface ProxyConfig {
   port: number;
   /** Accept invalid/self-signed certificates from upstream servers. */
   acceptInvalidCerts: boolean;
+  /** Host patterns whose requests are recorded; empty records everything. */
+  scope: string[];
 }
 
 export const DEFAULT_PROXY_PORT = 8888;
-export const DEFAULT_PROXY_CONFIG: ProxyConfig = { port: DEFAULT_PROXY_PORT, acceptInvalidCerts: false };
+export const DEFAULT_PROXY_CONFIG: ProxyConfig = { port: DEFAULT_PROXY_PORT, acceptInvalidCerts: false, scope: [] };
 
 /** Host the proxy answers itself (info page, `/ca.crt` download). */
 export const PROXY_MAGIC_HOST = 'wdt.proxy';
@@ -62,6 +64,8 @@ export interface ProxyEntry {
   host: string;
   /** Path + query. */
   path: string;
+  /** Host name without port (for scope matching). */
+  hostname: string;
   response: CapturedResponse | null;
   error: string | null;
   durationMs: number | null;

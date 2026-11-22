@@ -489,6 +489,7 @@ An intercepting proxy, like Burp's Proxy history: the browser sends its traffic 
 - The request body is read fully before forwarding. The response body is **streamed** to the browser while its first 4 MiB are recorded; the exchange is reported when the body ends.
 - Errors answer the browser with a short `text/plain` page starting with "Web Debug Toolbox proxy:": `502` when the upstream cannot be reached (including invalid upstream certificates), `501` for `Upgrade` requests (WebSockets are not supported yet), `400` for an unreadable request body.
 - **The proxy's own pages** (not recorded): requests to `http://wdt.proxy/` or to the proxy's own address get an info page, and `/ca.crt` (or `/cert`) on them downloads the CA certificate.
+- **Scope**: a list of host patterns (§8.5). When it is not empty, only requests whose host matches a pattern are recorded and reported; every other request is still forwarded exactly the same way, just not recorded (no events, no body capture, no id used). Changes apply to the running proxy at once.
 - If the app-wide upstream proxy points at this proxy (a loopback host and the same port), starting fails with a validation error, since requests would loop.
 
 ### 8.3 Certificate authority
@@ -504,9 +505,10 @@ An intercepting proxy, like Burp's Proxy history: the browser sends its traffic 
 #[tauri::command] fn proxy_stop(state) -> ProxyStatus            // closes the listener and open connections
 #[tauri::command] fn proxy_attach(on_event: Channel<ProxyEvent>, state) -> ProxyStatus  // after a webview reload
 #[tauri::command] fn proxy_open_browser(state) -> Result<String, AppError>  // browser file name
+#[tauri::command] fn proxy_set_scope(scope: Vec<String>, state) -> Result<Vec<String>, AppError> // normalized; live
 
 #[serde(rename_all = "camelCase", default)]
-pub struct ProxyConfig { pub port: u16 /* 8888 */, pub accept_invalid_certs: bool /* false */ }
+pub struct ProxyConfig { pub port: u16 /* 8888 */, pub accept_invalid_certs: bool /* false */, pub scope: Vec<String> /* [] */ }
 pub struct ProxyStatus { pub running: bool, pub port: Option<u16>, pub ca_cert_path: Option<String> }
 
 pub struct CapturedBody {
@@ -533,23 +535,28 @@ pub enum ProxyEvent {
 ### 8.5 UI
 - Header (name, description) and, when the app-wide proxy is on, a warning tag "Forwarding via <url>".
 - Controls: **Port** (`p-inputnumber`, 1–65535, no grouping), **Accept invalid upstream certificates** (checkbox), both disabled while running; a state tag ("Stopped" / "Listening on 127.0.0.1:<port>"); **Start** / **Stop**; **Open browser** while running. Errors (port in use, loop, no browser…) show in a closable message. A hint explains the manual setup with `http://wdt.proxy/ca.crt` and the CA file path (with a copy button).
-- Port and the checkbox are saved in `localStorage` (key `wdt.proxy.config`); invalid saved values fall back to the defaults.
+- **Scope row** under the controls: "Scope", one removable chip per pattern (or "All hosts. Right-click a request to limit recording to its host." when empty), an input "Add host, e.g. *.example.com" (Enter or the + button adds it; invalid input shows an error and stays in the field) and **Clear scope** when not empty.
+  - Patterns are host names, IPs (`[::1]` for IPv6) or globs where `*` matches any characters, dots included (`*.example.com` matches `a.example.com` and `a.b.example.com` but not `example.com`). Input is lower-cased and a scheme, path and port are stripped (`https://Shop.test:8443/cart` → `shop.test`); empty, all-`*`/`.` or other characters are rejected; duplicates are ignored; at most 200 patterns. Frontend (`proxy-scope.ts`) and backend (`scope.rs`) apply the same rules.
+  - **Right-click a history row** for a context menu: "Add <host> to scope", "Add <domain> and subdomains to scope", which adds both `<domain>` and `*.<domain>` (for names with a dot, not IPs; the domain is the parent of the host, or the host itself when it has two labels: `api.example.com` → `example.com` + `*.example.com`), each disabled when already in scope; "Remove <pattern> from scope" for every scope pattern matching the host; and "Copy URL".
+  - With a scope, the table also hides earlier entries whose host is out of scope (they are not deleted; clearing the scope shows them again) and the toolbar says "(N out of scope hidden)".
+- Port, the checkbox and the scope are saved in `localStorage` (key `wdt.proxy.config`) and sent with `proxy_start`; scope changes are also sent at once with `proxy_set_scope`. Invalid saved values fall back to the defaults (invalid scope patterns are dropped).
 - History: a filter input (case-insensitive; every space-separated word must appear in the method, URL, status or error), "N requests" / "N of M requests", and **Clear**. A `p-splitter` (60/40) holds the table and the detail pane.
 - Table columns: # (keeps increasing across restarts and clears), Method, Host, Path (path + query; tooltip with the full URL or the error), Status (tag: `…` pending, the code, or `ERR`; 2xx success, 3xx info, 4xx warn, 5xx and failures danger), Type (media type), Size (response on the wire), Time. Failed rows are red. Virtual scroll above 200 rows. At most **5,000** entries are kept; the oldest are dropped.
 - Detail pane: **Request** and **Response** tabs (Response selected when there is one): first line (`METHOD URL`, `HTTP status · time`), headers table, body. Bodies get the same views as the repeater (Pretty JSON / sandboxed HTML preview without network / Raw), size, "gzip-decoded", "cut to 1 MiB", and a Copy button; binary or undecodable bodies show a note instead.
 - The history lives in the root service: kept while navigating, lost when the app closes. The proxy keeps running while on other tools. After a webview reload the service asks `proxy_status` and, if the proxy is running, re-subscribes with `proxy_attach`.
 
 ### 8.6 Validation
-Port 1–65535 (frontend and serde); "Port N is already in use"; "The proxy is already running"; the upstream loop check (§8.2).
+Port 1–65535 (frontend and serde); scope patterns (§8.5); "Port N is already in use"; "The proxy is already running"; the upstream loop check (§8.2).
 
 ### 8.7 Acceptance criteria
 - [ ] With the proxy started and **Open browser**, browsing to an HTTPS site works without certificate warnings and every request appears with its response.
 - [ ] Compressed responses reach the browser intact and show decoded in the detail pane.
 - [ ] An unreachable host gives the browser a 502 page and a red row with the error.
 - [ ] Stopping the proxy closes the port; starting again keeps the history.
+- [ ] Right-click a request → "Add <host> to scope": from then on only that host's requests appear, while other sites keep working in the browser.
 
 ### 8.8 Not in v1
-Pausing and editing requests (intercept), match-and-replace, sending to the repeater, WebSockets, HTTP/2 to the browser, scope/host filters, saving or exporting the history, listening on other interfaces, client certificates.
+Pausing and editing requests (intercept), match-and-replace, sending to the repeater, WebSockets, HTTP/2 to the browser, scope rules on paths/ports/schemes or exclusions, saving or exporting the history, listening on other interfaces, client certificates.
 
 ---
 
@@ -579,9 +586,9 @@ Pausing and editing requests (intercept), match-and-replace, sending to the repe
 - the repeater service places out-of-order `Finished` events by index
 - the sidebar filter
 - the settings page save flow (with a mocked `TauriService`)
-- proxy history (events, restarts, the 5,000 limit, filter), saved proxy config, and the proxy service (start/stop/attach/errors)
+- proxy history (events, restarts, the 5,000 limit, filter), saved proxy config, scope normalization and matching, the proxy service (start/stop/attach/errors/scope) and the row context menu
 
-**Proxy tests** (`tools/proxy/*_tests.rs`, `tests/proxy.rs`): body decoding (gzip/br/deflate, cut streams, binary detection, limits), CA creation/reload/permissions and host certificates, hop-by-hop filtering, the loop check, browser lookup and flags; integration through real sockets: HTTP exchange, request bodies, compressed responses, unreachable upstream, the CA download page, HTTPS interception verified by a client that trusts only the proxy CA, invalid upstream certificates, and stopping. An ignored test runs real headless Chrome through the proxy (`cargo test --test proxy real_chrome -- --ignored`).
+**Proxy tests** (`tools/proxy/*_tests.rs`, `tests/proxy.rs`): body decoding (gzip/br/deflate, cut streams, binary detection, limits), CA creation/reload/permissions and host certificates, hop-by-hop filtering, the loop check, browser lookup and flags, scope normalization and glob matching; integration through real sockets: HTTP exchange, request bodies, compressed responses, unreachable upstream, the CA download page, HTTPS interception verified by a client that trusts only the proxy CA, invalid upstream certificates, scope (out-of-scope requests forwarded but not recorded, live scope changes), and stopping. An ignored test runs real headless Chrome through the proxy (`cargo test --test proxy real_chrome -- --ignored`).
 
 ---
 

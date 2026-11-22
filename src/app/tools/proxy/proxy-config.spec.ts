@@ -11,11 +11,15 @@ describe('proxy config', () => {
 
   it('round-trips and repairs invalid fields', () => {
     const s = memoryStorage();
-    saveProxyConfig(s, { port: 9000, acceptInvalidCerts: true });
-    expect(loadProxyConfig(s)).toEqual({ port: 9000, acceptInvalidCerts: true });
+    saveProxyConfig(s, { port: 9000, acceptInvalidCerts: true, scope: ['*.a.test'] });
+    expect(loadProxyConfig(s)).toEqual({ port: 9000, acceptInvalidCerts: true, scope: ['*.a.test'] });
 
-    s.setItem(PROXY_CONFIG_KEY, JSON.stringify({ port: 70000, acceptInvalidCerts: 'yes' }));
+    s.setItem(PROXY_CONFIG_KEY, JSON.stringify({ port: 70000, acceptInvalidCerts: 'yes', scope: 'a.test' }));
     expect(loadProxyConfig(s)).toEqual(DEFAULT_PROXY_CONFIG);
+
+    // Saved scope entries are normalized; invalid ones and duplicates are dropped.
+    s.setItem(PROXY_CONFIG_KEY, JSON.stringify({ scope: ['A.test', 'a.test:80', 3, 'bad host', '*'] }));
+    expect(loadProxyConfig(s).scope).toEqual(['a.test']);
   });
 
   it('ignores storage failures', () => {

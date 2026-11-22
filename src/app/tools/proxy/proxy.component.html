@@ -90,6 +90,31 @@
     </small>
   </section>
 
+  <section class="scope-row" data-testid="scope-row">
+    <span class="scope-label" pTooltip="Only requests to these hosts are recorded and shown; others still go through" [showDelay]="400">
+      Scope
+    </span>
+    @for (p of svc.scope(); track p) {
+      <p-chip [label]="p" [removable]="true" (onRemove)="svc.removeFromScope(p)" styleClass="mono scope-chip" />
+    } @empty {
+      <span class="muted">All hosts. Right-click a request to limit recording to its host.</span>
+    }
+    <input
+      pInputText
+      pSize="small"
+      class="scope-input mono"
+      placeholder="Add host, e.g. *.example.com"
+      [ngModel]="scopeInput()"
+      (ngModelChange)="scopeInput.set($event)"
+      (keydown.enter)="addScopeInput()"
+      data-testid="scope-input"
+    />
+    <p-button icon="pi pi-plus" size="small" [text]="true" ariaLabel="Add to scope" [disabled]="scopeInput().trim() === ''" (onClick)="addScopeInput()" />
+    @if (svc.scope().length > 0) {
+      <p-button label="Clear scope" size="small" severity="secondary" [text]="true" (onClick)="svc.clearScope()" data-testid="scope-clear" />
+    }
+  </section>
+
   <section class="history">
     <div class="history-toolbar">
       <p-iconfield class="filter">
@@ -104,6 +129,9 @@
         />
       </p-iconfield>
       <span class="muted">{{ countLabel() }}</span>
+      @if (svc.outOfScopeCount() > 0) {
+        <span class="muted" data-testid="out-of-scope-count">({{ svc.outOfScopeCount() }} out of scope hidden)</span>
+      }
       <span class="spacer"></span>
       <p-button
         label="Clear"
@@ -132,6 +160,8 @@
               [virtualScroll]="useVirtualScroll()"
               [virtualScrollItemSize]="virtualScrollItemSize"
               [rowTrackBy]="trackEntry"
+              [contextMenu]="cm"
+              (onContextMenuSelect)="onContextMenu($event.data)"
               size="small"
               styleClass="history-table"
             >
@@ -148,7 +178,7 @@
                 </tr>
               </ng-template>
               <ng-template #body let-e>
-                <tr [pSelectableRow]="e" [class.failed]="e.state === 'failed'">
+                <tr [pSelectableRow]="e" [pContextMenuRow]="e" [class.failed]="e.state === 'failed'">
                   <td class="col-index">{{ e.key }}</td>
                   <td class="col-method mono">{{ e.request.method }}</td>
                   <td class="col-host"><span class="ellipsis">{{ e.host }}</span></td>
@@ -175,6 +205,7 @@
                 </tr>
               </ng-template>
             </p-table>
+            <p-contextmenu #cm [model]="menuItems()" appendTo="body" />
           </div>
         </ng-template>
         <ng-template #panel>

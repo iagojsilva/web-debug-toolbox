@@ -5,6 +5,7 @@ pub mod browser;
 pub mod ca;
 pub mod capture;
 pub mod models;
+pub mod scope;
 pub mod server;
 
 use std::net::IpAddr;
@@ -23,6 +24,7 @@ use crate::app_core::settings::{AppSettings, SettingsState};
 use crate::error::{error_chain, AppError};
 use ca::CertAuthority;
 use models::{ProxyConfig, ProxyEvent, ProxyStatus};
+use scope::{normalize_scope, SharedScope};
 use server::{EventSink, ProxyContext};
 
 /// Longest a single proxied exchange may take (long downloads, server-sent events).
@@ -48,6 +50,8 @@ pub struct ProxyState {
     /// App config dir: holds the CA files and the browser profile.
     dir: PathBuf,
     inner: Mutex<Inner>,
+    /// Shared with the running proxy, so scope changes apply at once.
+    scope: SharedScope,
 }
 
 impl ProxyState {
@@ -55,6 +59,7 @@ impl ProxyState {
         ProxyState {
             dir,
             inner: Mutex::new(Inner::default()),
+            scope: SharedScope::default(),
         }
     }
 
@@ -70,6 +75,10 @@ impl ProxyState {
         let ca = Arc::new(CertAuthority::load_or_create(&self.dir)?);
         inner.ca = Some(Arc::clone(&ca));
         Ok(ca)
+    }
+
+    fn set_scope(&self, scope: Vec<String>) {
+        *self.scope.write().unwrap_or_else(|e| e.into_inner()) = scope;
     }
 
     fn status(&self) -> ProxyStatus {
@@ -146,6 +155,7 @@ pub async fn proxy_start(
     }
     let settings = settings.snapshot();
     check_no_loop(&settings, config.port)?;
+    let scope = normalize_scope(&config.scope)?;
     let client = upstream_client(&config, &settings)?;
     let ca = state.ca()?;
 
@@ -183,7 +193,14 @@ pub async fn proxy_start(
             channel,
         });
     }
-    let ctx = Arc::new(ProxyContext::new(client, ca, sink, port));
+    state.set_scope(scope);
+    let ctx = Arc::new(ProxyContext::new(
+        client,
+        ca,
+        sink,
+        port,
+        Arc::clone(&state.scope),
+    ));
     tauri::async_runtime::spawn(server::serve(listener, ctx, token));
     Ok(state.status())
 }
@@ -194,6 +211,18 @@ pub fn proxy_stop(state: State<'_, ProxyState>) -> ProxyStatus {
         running.token.cancel();
     }
     state.status()
+}
+
+/// Replaces the scope (host patterns whose requests are recorded; empty = all). Applies to the
+/// running proxy at once. Returns the normalized list.
+#[tauri::command]
+pub fn proxy_set_scope(
+    scope: Vec<String>,
+    state: State<'_, ProxyState>,
+) -> Result<Vec<String>, AppError> {
+    let scope = normalize_scope(&scope)?;
+    state.set_scope(scope.clone());
+    Ok(scope)
 }
 
 /// Sends the running proxy's events to `on_event` from now on (the webview was reloaded).

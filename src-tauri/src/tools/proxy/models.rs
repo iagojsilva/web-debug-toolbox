@@ -11,6 +11,8 @@ pub struct ProxyConfig {
     pub port: u16,
     /// Accept invalid/self-signed certificates from upstream servers.
     pub accept_invalid_certs: bool,
+    /// Host patterns whose requests are recorded; empty records everything.
+    pub scope: Vec<String>,
 }
 
 impl Default for ProxyConfig {
@@ -18,6 +20,7 @@ impl Default for ProxyConfig {
         ProxyConfig {
             port: DEFAULT_PORT,
             accept_invalid_certs: false,
+            scope: Vec::new(),
         }
     }
 }

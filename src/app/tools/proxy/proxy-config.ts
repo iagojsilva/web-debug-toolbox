@@ -1,6 +1,7 @@
 // The Proxy tool's settings, kept in the webview's localStorage.
 import { InjectionToken } from '@angular/core';
 import { browserStorage } from '../../core/browser-storage';
+import { MAX_SCOPE_PATTERNS, normalizeScopePattern } from './proxy-scope';
 import { DEFAULT_PROXY_CONFIG, ProxyConfig } from './proxy.models';
 
 export const PROXY_CONFIG_KEY = 'wdt.proxy.config';
@@ -18,16 +19,28 @@ export function validPort(port: unknown): port is number {
 export function loadProxyConfig(storage: Storage | null): ProxyConfig {
   try {
     const raw = storage?.getItem(PROXY_CONFIG_KEY);
-    if (!raw) return { ...DEFAULT_PROXY_CONFIG };
+    if (!raw) return { ...DEFAULT_PROXY_CONFIG, scope: [] };
     const r = JSON.parse(raw) as Record<string, unknown>;
     return {
       port: validPort(r['port']) ? r['port'] : DEFAULT_PROXY_CONFIG.port,
       acceptInvalidCerts:
         typeof r['acceptInvalidCerts'] === 'boolean' ? r['acceptInvalidCerts'] : DEFAULT_PROXY_CONFIG.acceptInvalidCerts,
+      scope: loadScope(r['scope']),
     };
   } catch {
-    return { ...DEFAULT_PROXY_CONFIG };
+    return { ...DEFAULT_PROXY_CONFIG, scope: [] };
   }
+}
+
+/** Valid, normalized, unique patterns from a saved value (anything else is dropped). */
+function loadScope(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  for (const v of value) {
+    const p = typeof v === 'string' ? normalizeScopePattern(v) : null;
+    if (p !== null && !out.includes(p) && out.length < MAX_SCOPE_PATTERNS) out.push(p);
+  }
+  return out;
 }
 
 export function saveProxyConfig(storage: Storage | null, config: ProxyConfig): void {

@@ -43,6 +43,7 @@ pub fn run() {
             tools::proxy::proxy_start,
             tools::proxy::proxy_stop,
             tools::proxy::proxy_attach,
+            tools::proxy::proxy_set_scope,
             tools::proxy::proxy_open_browser,
             // @commands-end
         ])

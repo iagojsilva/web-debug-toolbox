@@ -3,6 +3,7 @@ import { SettingsService } from '../../core/settings/settings.service';
 import { TauriService, toAppError } from '../../core/tauri.service';
 import { PROXY_STORAGE, loadProxyConfig, saveProxyConfig, validPort } from './proxy-config';
 import { History, applyEvent, emptyHistory, indexOfKey, matchesFilter } from './proxy-history';
+import { MAX_SCOPE_PATTERNS, inScope, normalizeScopePattern } from './proxy-scope';
 import { ProxyConfig, ProxyEntry, ProxyEvent, ProxyStatus } from './proxy.models';
 
 const STOPPED: ProxyStatus = { running: false, port: null, caCertPath: null };
@@ -34,10 +35,19 @@ export class ProxyService {
     validPort(this.config().port) ? null : 'Port must be a whole number from 1 to 65535',
   );
   readonly entries = computed(() => this.history().entries);
+  /** Host patterns whose requests are recorded (and shown); empty = everything. */
+  readonly scope = computed(() => this.config().scope);
   readonly visibleEntries = computed<ProxyEntry[]>(() => {
     const f = this.filter();
+    const scope = this.scope();
     const all = this.entries();
-    return f.trim() === '' ? all : all.filter((e) => matchesFilter(e, f));
+    if (f.trim() === '' && scope.length === 0) return all;
+    return all.filter((e) => inScope(scope, e.hostname) && matchesFilter(e, f));
+  });
+  /** Entries hidden only because they are out of scope (recorded before the scope changed). */
+  readonly outOfScopeCount = computed(() => {
+    const scope = this.scope();
+    return scope.length === 0 ? 0 : this.entries().filter((e) => !inScope(scope, e.hostname)).length;
   });
   readonly selected = computed<ProxyEntry | null>(() => {
     const key = this.selectedKey();
@@ -87,6 +97,37 @@ export class ProxyService {
 
   setAcceptInvalidCerts(value: boolean): void {
     this.config.update((c) => ({ ...c, acceptInvalidCerts: value }));
+  }
+
+  /** Adds a host or `*` pattern to the scope. Returns false (with an error shown) when invalid. */
+  addToScope(raw: string): boolean {
+    const p = normalizeScopePattern(raw);
+    if (p === null) {
+      this.error.set(`"${raw.trim()}" is not a host name or pattern like *.example.com`);
+      return false;
+    }
+    const scope = this.scope();
+    if (scope.includes(p)) return true;
+    if (scope.length >= MAX_SCOPE_PATTERNS) {
+      this.error.set(`At most ${MAX_SCOPE_PATTERNS} scope hosts`);
+      return false;
+    }
+    this.setScope([...scope, p]);
+    return true;
+  }
+
+  removeFromScope(pattern: string): void {
+    this.setScope(this.scope().filter((p) => p !== pattern));
+  }
+
+  clearScope(): void {
+    this.setScope([]);
+  }
+
+  private setScope(scope: string[]): void {
+    this.config.update((c) => ({ ...c, scope }));
+    // Applies to the running proxy at once (and is sent with the config on the next start).
+    this.tauri.invoke<string[]>('proxy_set_scope', { scope }).catch((e) => this.error.set(toAppError(e).message));
   }
 
   async start(): Promise<void> {

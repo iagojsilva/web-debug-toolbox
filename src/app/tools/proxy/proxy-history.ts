@@ -1,4 +1,5 @@
 // Pure history logic for the Proxy tool (no Angular imports, easy to test).
+import { hostnameOf } from './proxy-scope';
 import { CapturedRequest, HeaderPair, ProxyEntry, ProxyEvent } from './proxy.models';
 
 /** Oldest entries are dropped past this. */
@@ -30,6 +31,7 @@ export function newEntry(key: number, request: CapturedRequest): ProxyEntry {
     id: request.id,
     request,
     ...splitUrl(request.url),
+    hostname: hostnameOf(request.url),
     response: null,
     error: null,
     durationMs: null,

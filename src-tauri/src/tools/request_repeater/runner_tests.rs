@@ -547,7 +547,11 @@ fn get_ignores_the_body_template() {
 
 #[test]
 fn delete_sends_the_substituted_body() {
-    let mut req = post("http://h/items/[PLACEHOLDER]", Some("reason=[PLACEHOLDER]"), &["7"]);
+    let mut req = post(
+        "http://h/items/[PLACEHOLDER]",
+        Some("reason=[PLACEHOLDER]"),
+        &["7"],
+    );
     req.method = HttpMethod::Delete;
     let prepared = validate(&req).unwrap();
     assert_eq!(prepared[0].method, HttpMethod::Delete);
