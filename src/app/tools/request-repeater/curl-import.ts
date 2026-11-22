@@ -1,13 +1,13 @@
 // Parse a `curl` command line (bash syntax, e.g. Burp's "Copy as curl command") into Request
 // Repeater inputs. Pure functions, no Angular imports. Tests: curl-import.spec.ts.
-import { HeaderPair, HttpMethod, PLACEHOLDER, RepeaterFormOptions } from './request-repeater.models';
+import { HeaderPair, HttpMethod, PLACEHOLDER, RepeaterFormOptions, isHttpMethod, methodHasBody } from './request-repeater.models';
 
 export interface CurlImport {
   /** The request URL, used as the new URL template. */
   url: string;
-  /** GET, POST (a body without -X) or DELETE (-X DELETE). */
+  /** GET, POST (a body without -X), HEAD (-I) or the method given with -X. */
   method: HttpMethod;
-  /** Request body (POST/DELETE only), or null. */
+  /** Request body (methods with a body only), or null. */
   body: string | null;
   /** Headers to send, in command order (cookies merged into one `Cookie` header). */
   headers: HeaderPair[];
@@ -557,13 +557,13 @@ export function parseCurl(command: string): CurlImport {
   // curl sends POST when there is a body, unless -X says otherwise.
   let finalMethod: HttpMethod = body !== null ? 'POST' : 'GET';
   if (getFlag && method === null) finalMethod = 'GET';
-  if (method === 'GET' || method === 'POST' || method === 'DELETE') {
+  if (isHttpMethod(method)) {
     finalMethod = method;
   } else if (method !== null) {
     warnings.push(`The ${method} method is not supported and was replaced by ${finalMethod}`);
   }
-  if (finalMethod === 'GET' && body !== null) {
-    warnings.push('The request body was ignored: GET requests are sent without a body');
+  if (!methodHasBody(finalMethod) && body !== null) {
+    warnings.push(`The request body was ignored: ${finalMethod} requests are sent without a body`);
     body = null;
   }
 

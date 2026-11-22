@@ -51,7 +51,7 @@ function checkRange(
 }
 
 /**
- * Whether the values are used: [PLACEHOLDER] is in the URL template or, for POST/DELETE, in the body.
+ * Whether the values are used: [PLACEHOLDER] is in the URL template or, for methods with a body, in the body.
  * Without one, a run is a single request sent as written (same rule as the backend).
  */
 export function usesValues(template: string, method: HttpMethod | undefined, body: string | undefined): boolean {
@@ -64,7 +64,7 @@ export interface RepeaterFormInput {
   template: string;
   /** GET when omitted. */
   method?: HttpMethod;
-  /** POST/DELETE body template (ignored for GET). */
+  /** Body template (ignored for GET, HEAD and OPTIONS). */
   body?: string;
   valueCount: number;
   options: RepeaterFormOptions;

@@ -176,18 +176,30 @@ describe('parseCurl', () => {
     const form = parseCurl(`curl -F 'f=@x.png' https://x.test/[PLACEHOLDER]`);
     expect(form.warnings.some((w) => w.includes('multipart'))).toBeTrue();
 
-    const put = parseCurl(`curl -X PUT -d 'a=1' https://x.test/[PLACEHOLDER]`);
-    expect(put.method).toBe('POST');
-    expect(put.warnings.some((w) => w.includes('PUT'))).toBeTrue();
+    const trace = parseCurl(`curl -X TRACE -d 'a=1' https://x.test/[PLACEHOLDER]`);
+    expect(trace.method).toBe('POST');
+    expect(trace.warnings.some((w) => w.includes('TRACE'))).toBeTrue();
 
     const getWithBody = parseCurl(`curl -X GET -d 'a=1' https://x.test/[PLACEHOLDER]`);
     expect(getWithBody.method).toBe('GET');
     expect(getWithBody.body).toBeNull();
     expect(getWithBody.warnings.some((w) => w.includes('body was ignored'))).toBeTrue();
 
+  });
+
+  it('imports PUT, PATCH, HEAD and OPTIONS', () => {
+    const put = parseCurl(`curl -X PUT -d 'a=1' https://x.test/items/[PLACEHOLDER]`);
+    expect([put.method, put.body, put.warnings]).toEqual(['PUT', 'a=1', []]);
+    const patch = parseCurl(`curl --request patch --json '{"a":1}' https://x.test/items/1`);
+    expect([patch.method, patch.body]).toEqual(['PATCH', '{"a":1}']);
+
     const head = parseCurl(`curl -I https://x.test/[PLACEHOLDER]`);
-    expect(head.method).toBe('GET');
-    expect(head.warnings.some((w) => w.includes('HEAD'))).toBeTrue();
+    expect([head.method, head.warnings]).toEqual(['HEAD', []]);
+
+    const options = parseCurl(`curl -X OPTIONS -d 'x' https://x.test/`);
+    expect(options.method).toBe('OPTIONS');
+    expect(options.body).toBeNull();
+    expect(options.warnings).toContain('The request body was ignored: OPTIONS requests are sent without a body');
   });
 
   it('imports requests without a placeholder with no warning', () => {

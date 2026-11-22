@@ -311,6 +311,23 @@ describe('RequestRepeaterService', () => {
     });
   });
 
+  describe('other methods', () => {
+    it('sends the body for PUT and PATCH but not for HEAD and OPTIONS', async () => {
+      service.template.set('https://example.com/items');
+      service.bodyText.set('id=[PLACEHOLDER]');
+      service.valuesText.set('7');
+      for (const [m, sends] of [['PUT', true], ['PATCH', true], ['HEAD', false], ['OPTIONS', false]] as const) {
+        service.method.set(m);
+        expect(service.usesValues()).withContext(m).toBe(sends);
+      }
+      service.method.set('PATCH');
+      await service.run();
+      const req = invoke.calls.all().find((c) => c.args[0] === 'repeater_run')!.args[1].req as RepeaterRequest;
+      expect(req.method).toBe('PATCH');
+      expect(req.bodyTemplate).toBe('id=[PLACEHOLDER]');
+    });
+  });
+
   describe('DELETE', () => {
     it('sends the method and body, with the body placeholder counting', async () => {
       service.template.set('https://example.com/items');

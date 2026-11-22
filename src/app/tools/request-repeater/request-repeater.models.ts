@@ -17,18 +17,25 @@ export interface RepeaterOptions {
   headers: HeaderPair[];
 }
 
-export type HttpMethod = 'GET' | 'POST' | 'DELETE';
-export const HTTP_METHODS: readonly HttpMethod[] = ['GET', 'POST', 'DELETE'];
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS';
+export const HTTP_METHODS: readonly HttpMethod[] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
 
-/** Whether requests of this method carry the body (POST and DELETE, not GET). */
+/** Methods that send the body: POST, PUT, PATCH and DELETE (not GET, HEAD or OPTIONS). */
+const BODY_METHODS: ReadonlySet<string> = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+/** Whether requests of this method carry the body. */
 export function methodHasBody(method: HttpMethod | undefined): boolean {
-  return method === 'POST' || method === 'DELETE';
+  return method !== undefined && BODY_METHODS.has(method);
+}
+
+export function isHttpMethod(value: unknown): value is HttpMethod {
+  return typeof value === 'string' && (HTTP_METHODS as readonly string[]).includes(value);
 }
 
 export interface RepeaterRequest {
   urlTemplate: string;
   method: HttpMethod;
-  /** POST/DELETE body with [PLACEHOLDER]s; null for GET or an empty body. */
+  /** Body with [PLACEHOLDER]s; null for methods without a body or an empty body. */
   bodyTemplate: string | null;
   values: string[]; // raw lines; backend applies trim/skip/encode
   options: RepeaterOptions;
@@ -36,9 +43,9 @@ export interface RepeaterRequest {
 
 export interface RepeaterResult {
   value: string; // processed value before URL-encoding
-  method: string; // "GET" | "POST" | "DELETE"
+  method: string; // an HttpMethod
   url: string; // URL actually requested
-  requestBody: string | null; // body actually sent (POST/DELETE), after substitution
+  requestBody: string | null; // body actually sent (methods with a body), after substitution
   finalUrl: string | null; // after redirects
   status: number | null;
   durationMs: number; // dispatch -> body fully read
@@ -130,7 +137,7 @@ export const DEFAULT_FORM_OPTIONS: RepeaterFormOptions = {
 
 export const PLACEHOLDER = '[PLACEHOLDER]';
 export const MAX_VALUES = 1000;
-/** Largest POST/DELETE body template, in UTF-8 bytes (same limit as the backend). */
+/** Largest body template, in UTF-8 bytes (same limit as the backend). */
 export const MAX_BODY_BYTES = 1_048_576;
 /** Content-Type the backend sends with a request body when no Content-Type header is set. */
 export const FORM_CONTENT_TYPE = 'application/x-www-form-urlencoded';

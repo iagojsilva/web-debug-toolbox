@@ -564,6 +564,24 @@ fn delete_sends_the_substituted_body() {
 }
 
 #[test]
+fn put_and_patch_send_the_body_head_and_options_do_not() {
+    for (method, sends) in [
+        (HttpMethod::Put, true),
+        (HttpMethod::Patch, true),
+        (HttpMethod::Head, false),
+        (HttpMethod::Options, false),
+    ] {
+        let mut req = post("http://h/x", Some("v=[PLACEHOLDER]"), &["1"]);
+        req.method = method;
+        let prepared = validate(&req).unwrap();
+        assert_eq!(prepared[0].method, method);
+        assert_eq!(prepared[0].body.is_some(), sends, "{method:?}");
+        // A placeholder only in the body counts only when the body is sent.
+        assert_eq!(uses_values(&req), sends, "{method:?}");
+    }
+}
+
+#[test]
 fn oversized_body_template_fails() {
     let big = format!("[PLACEHOLDER]{}", "x".repeat(MAX_BODY_TEMPLATE));
     let m = validation_message(validate(&post("http://h/", Some(&big), &["a"])));

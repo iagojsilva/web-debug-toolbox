@@ -17,7 +17,7 @@ Tools run with native access to the computer through a Rust backend, not the bro
 - **Automated tests**, run with `cargo test` and `pnpm test`.
 
 ### 1.2 Out of scope for v1
-Windows and macOS builds, installers and packaging, saving results across restarts, run history, exporting results, HTTP methods other than GET, POST and DELETE, a placeholder in headers, SOCKS or authenticated proxies, cookie jars, keyboard shortcuts, loading plugins at runtime, and the Proxy features listed in §8.8.
+Windows and macOS builds, installers and packaging, saving results across restarts, run history, exporting results, HTTP methods other than GET, POST, PUT, PATCH, DELETE, HEAD and OPTIONS, a placeholder in headers, SOCKS or authenticated proxies, cookie jars, keyboard shortcuts, loading plugins at runtime, and the Proxy features listed in §8.8.
 
 ---
 
@@ -219,9 +219,17 @@ export interface ToolDefinition {
 // core/tool-registry.ts
 export const TOOLS: ToolDefinition[] = [
   {
+    id: 'proxy',
+    name: 'Proxy',
+    description: 'Intercepting HTTP(S) proxy: browse through it and inspect every request and response',
+    icon: 'pi pi-arrow-right-arrow-left',
+    keywords: ['proxy', 'intercept', 'mitm', 'https', 'history', 'browser', 'traffic'],
+    loadComponent: () => import('../tools/proxy/proxy.component').then(m => m.ProxyComponent),
+  },
+  {
     id: 'request-repeater',
     name: 'Request Repeater',
-    description: 'Send a GET, POST or DELETE request for each value substituted into a URL template',
+    description: 'Send an HTTP request for each value substituted into a URL template',
     icon: 'pi pi-replay',
     keywords: ['http', 'get', 'fuzz', 'repeat', 'request'],
     loadComponent: () =>
@@ -231,7 +239,7 @@ export const TOOLS: ToolDefinition[] = [
   // @tool-registry-end  (scaffold script inserts above this line)
 ];
 ```
-The sidebar and the routes are both built from `TOOLS`.
+The sidebar and the routes are both built from `TOOLS`, in that order: the **Proxy** is first, so `/` opens it.
 
 ### 6.2 Backend contract
 - Each tool that needs native access lives in `src-tauri/src/tools/<snake_name>/`.
@@ -275,17 +283,17 @@ After the script runs, the app MUST compile and the new tool MUST appear in the 
 ## 7. Tool #1 — Request Repeater
 
 ### 7.1 Purpose
-Take a URL template (and, for POST or DELETE, a body) containing `[PLACEHOLDER]` and a list of values. Send one **GET**, **POST** or **DELETE** request per value, with the value substituted into the URL and the body, and show every response.
+Take a URL template (and, for methods with a body, a body) containing `[PLACEHOLDER]` and a list of values. Send one request per value, with the chosen method (**GET**, **POST**, **PUT**, **PATCH**, **DELETE**, **HEAD** or **OPTIONS**), with the value substituted into the URL and the body, and show every response.
 
-The placeholder is **optional**. With no `[PLACEHOLDER]` in the URL or (POST/DELETE) the body, a run sends the request **once**, as written, and the values are ignored.
+The placeholder is **optional**. With no `[PLACEHOLDER]` in the URL or (methods with a body) the body, a run sends the request **once**, as written, and the values are ignored.
 
 ### 7.2 Inputs
 | Field | Component | Rules |
 |---|---|---|
-| Method | `p-select` before the URL: **GET** (default), **POST** or **DELETE** | POST and DELETE show the Body field. |
-| URL template | `pInputText` (single line, full width) | Required. May contain `[PLACEHOLDER]` (exact, case-sensitive); every occurrence is replaced. For POST and DELETE the placeholder may be in the body instead (a body placeholder does not count for GET). A **[PLACEHOLDER]** button next to it inserts the placeholder at the cursor, replacing any selected text (appends if the input was never focused). |
+| Method | `p-select` (8.5rem) before the URL: **GET** (default), **POST**, **PUT**, **PATCH**, **DELETE**, **HEAD**, **OPTIONS** | The methods with a body (POST, PUT, PATCH, DELETE) show the Body field; GET, HEAD and OPTIONS send none. |
+| URL template | `pInputText` (single line, full width) | Required. May contain `[PLACEHOLDER]` (exact, case-sensitive); every occurrence is replaced. For methods with a body the placeholder may be in the body instead (a body placeholder does not count for GET, HEAD or OPTIONS). A **[PLACEHOLDER]** button next to it inserts the placeholder at the cursor, replacing any selected text (appends if the input was never focused). |
 | Text to insert | `pInputText` (small, monospace) on a row under the URL, with an **Insert into URL** button (`pi pi-arrow-up`, disabled while the input is empty; Enter in the input does the same) | Free text kept at hand, e.g. `%2f%2e%2e%2f`. The button inserts it into the URL template at the cursor, replacing any selected text (appends if the URL input was never focused), and leaves the cursor after it. |
-| Body (POST and DELETE only) | `pTextarea` (rows 6, monospace), with its own **[PLACEHOLDER]** insert button | Optional, at most 1 MiB. Every `[PLACEHOLDER]` is replaced. Values are URL-encoded in the body only when "URL-encode values" is on **and** the Content-Type is `application/x-www-form-urlencoded`; for any other Content-Type (JSON, XML…) they are inserted as-is. Without a `Content-Type` custom header, a non-empty body is sent with `Content-Type: application/x-www-form-urlencoded` (as `curl -d` does). A hint under the field states the Content-Type that will be sent and how values are inserted. An empty body sends none. The body is kept (but not sent) while GET is selected. |
+| Body (POST, PUT, PATCH, DELETE) | `pTextarea` (rows 6, monospace), with its own **[PLACEHOLDER]** insert button | Optional, at most 1 MiB. Every `[PLACEHOLDER]` is replaced. Values are URL-encoded in the body only when "URL-encode values" is on **and** the Content-Type is `application/x-www-form-urlencoded`; for any other Content-Type (JSON, XML…) they are inserted as-is. Without a `Content-Type` custom header, a non-empty body is sent with `Content-Type: application/x-www-form-urlencoded` (as `curl -d` does). A hint under the field states the Content-Type that will be sent and how values are inserted. An empty body sends none. The body is kept (but not sent) while GET, HEAD or OPTIONS is selected. |
 | Values | `p-panel` (toggleable from its whole header) holding a `pTextarea` (rows 10, monospace) | One value per line, split on `\n` with any `\r` stripped. The header shows "N values" (after trim and empty-skip if those are on), plus "· not used (no [PLACEHOLDER])" while there is no placeholder. The panel is **folded while there is no placeholder and unfolds when one appears** (and folds again if it is removed); the user can still toggle it. |
 | Options | `p-panel`, collapsible, collapsed by default; the whole header toggles it, and while collapsed it shows a one-line summary of the current options. Importing from cURL (or a request sent from the Proxy, §8.5) does not expand it. | See §7.3 |
 
@@ -344,7 +352,7 @@ fn repeater_cancel(run_id: String, state: State<'_, RepeaterState>) -> Result<()
 5. In the task:
    - A dispatcher goes through the URLs in order. Before each dispatch it waits until `delay_ms` has passed since the previous dispatch. It also takes a semaphore permit, so at most `concurrency` requests are in flight.
    - On dispatch it sends `Started { index }`. On completion it sends `Finished { index, result }`.
-   - On each request it attaches the custom headers (plus the default `Content-Type` for a request body, see §7.2) and sends the GET, POST or DELETE, with the substituted body for POST and DELETE.
+   - On each request it attaches the custom headers (plus the default `Content-Type` for a request body, see §7.2) and sends the request with the chosen method, with the substituted body for methods with a body.
    - It reads the body as a stream. It counts **all** bytes for `size_bytes` but keeps only the first **1 MiB** (1,048,576 bytes), setting `truncated` if anything was dropped.
    - Body text: if the kept bytes are valid UTF-8, `body = Some(text)` and `is_binary = false`. Otherwise `body = None` and `is_binary = true`.
    - Network, TLS, timeout and redirect-limit failures give `status = None` and `error = Some(<readable message>)`.
@@ -359,8 +367,8 @@ Panics are not allowed. Every failure becomes a per-row error or an `AppError`.
 #[derive(Deserialize)] #[serde(rename_all = "camelCase")]
 pub struct RepeaterRequest {
     pub url_template: String,
-    #[serde(default)] pub method: HttpMethod,             // "GET" (default) | "POST" | "DELETE"
-    #[serde(default)] pub body_template: Option<String>, // POST/DELETE body; ignored for GET
+    #[serde(default)] pub method: HttpMethod,             // "GET" (default) | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS"
+    #[serde(default)] pub body_template: Option<String>, // body; ignored for GET, HEAD, OPTIONS
     pub values: Vec<String>,          // raw lines; backend applies trim/skip/encode
     pub options: RepeaterOptions,
 }
@@ -392,9 +400,9 @@ pub enum RepeaterEvent {
 #[derive(Serialize, Clone)] #[serde(rename_all = "camelCase")]
 pub struct RepeaterResult {
     pub value: String,                // processed value before URL-encoding
-    pub method: String,               // "GET" | "POST" | "DELETE"
+    pub method: String,               // the method sent, e.g. "PUT"
     pub url: String,                  // URL actually requested
-    pub request_body: Option<String>, // body actually sent (POST/DELETE), after substitution
+    pub request_body: Option<String>, // body actually sent (methods with a body), after substitution
     pub final_url: Option<String>,    // after redirects
     pub status: Option<u16>,
     pub duration_ms: u64,             // dispatch → body fully read
@@ -447,7 +455,7 @@ Rows that are pending show a `p-progressspinner` (small) in the Status cell.
 - Anomalous rows get a colored left border (amber) and a `pi pi-exclamation-triangle` icon in the # column.
 
 **Detail pane** (`result-detail` component), with tabs (`p-tabs`):
-1. **Request**: `<METHOD> <url>`, the final URL if different, the request headers table, and for POST/DELETE the request body that was sent.
+1. **Request**: `<METHOD> <url>`, the final URL if different, the request headers table, and for methods with a body the request body that was sent.
 2. **Response headers**: a key/value table.
 3. **Body**: a view selector (`p-selectbutton`) with the views below. The default is Pretty JSON if available, otherwise HTML if available, otherwise Raw.
    - **Pretty JSON**: available when the content type contains `json` or the body parses as JSON. Shows `JSON.stringify(parsed, null, 2)` in a monospace `<pre>`.
@@ -540,8 +548,8 @@ pub enum ProxyEvent {
   - **Right-click a history row** for a context menu: **Send to Repeater** (below), "Add <host> to scope", "Add <domain> and subdomains to scope", which adds both `<domain>` and `*.<domain>` (for names with a dot, not IPs; the domain is the parent of the host, or the host itself when it has two labels: `api.example.com` → `example.com` + `*.example.com`), each disabled when already in scope; "Remove <pattern> from scope" for every scope pattern matching the host; and "Copy URL".
   - With a scope, the table also hides earlier entries whose host is out of scope (they are not deleted; clearing the scope shows them again) and the toolbar says "(N out of scope hidden)".
 - **Send to Repeater** (`send-to-repeater.ts`) loads the request into the Request Repeater's form the same way a cURL import does (URL as the template, method, body, headers as custom headers; options untouched; values kept) and navigates to `/tools/request-repeater`, where an info message (warn when there are warnings, closable) says "Loaded <METHOD> <url> from the Proxy." and lists the warnings. Conversion rules:
-  - Methods other than GET/POST/DELETE become POST with a body, GET without, with a warning.
-  - The body is the decoded text for POST/DELETE; dropped with a warning for GET, binary or undecodable bodies; "cut to 1 MiB" is noted. When the body was decoded from a Content-Encoding, that header is dropped (warning).
+  - Methods the repeater does not have (e.g. TRACE, CONNECT) become POST with a body, GET without, with a warning.
+  - The body is the decoded text for methods with a body; dropped with a warning for GET/HEAD/OPTIONS, binary or undecodable bodies; "cut to 1 MiB" is noted. When the body was decoded from a Content-Encoding, that header is dropped (warning).
   - Dropped headers: `Connection`, `Keep-Alive`, `Proxy-Connection`, `Proxy-Authorization`, `TE`, `Trailer`, `Transfer-Encoding`, `Upgrade`, `Content-Length`, `Host` when it equals the URL's host, and `Accept-Encoding` (warning: the repeater's client negotiates and decompresses itself).
   - While the repeater is running nothing is changed and the Proxy shows "The Request Repeater is running; wait for it to finish or cancel it first".
 - Port, the checkbox and the scope are saved in `localStorage` (key `wdt.proxy.config`) and sent with `proxy_start`; scope changes are also sent at once with `proxy_set_scope`. Invalid saved values fall back to the defaults (invalid scope patterns are dropped).
@@ -608,6 +616,6 @@ Pausing and editing requests (intercept), match-and-replace, WebSockets, HTTP/2 
 ---
 
 ## 11. Roadmap (not v1)
-HTTP methods other than GET, POST and DELETE; multipart and file bodies; a placeholder in headers; multiple named placeholders; loading values from a file; export to CSV/JSON and copy as cURL; run history; SOCKS and authenticated proxies; a cookie jar option; keyboard shortcuts; Windows/macOS builds and Linux packages (.deb/AppImage).
+HTTP methods other than GET, POST, PUT, PATCH, DELETE, HEAD and OPTIONS; multipart and file bodies; a placeholder in headers; multiple named placeholders; loading values from a file; export to CSV/JSON and copy as cURL; run history; SOCKS and authenticated proxies; a cookie jar option; keyboard shortcuts; Windows/macOS builds and Linux packages (.deb/AppImage).
 
 Candidate future tools: JWT decoder, Base64/URL encoder and decoder, hash generator, response diff, header inspector, cURL ↔ request converter, regex tester, local port scanner.

@@ -68,7 +68,7 @@ export class RequestRepeaterComponent {
   readonly tool = TOOLS.find((t) => t.id === TOOL_ID);
   readonly toolName = this.tool?.name ?? 'Request Repeater';
   readonly toolDescription =
-    this.tool?.description ?? 'Send a GET, POST or DELETE request for each value substituted into a URL template';
+    this.tool?.description ?? 'Send an HTTP request for each value substituted into a URL template';
 
   // Mutable array type: p-selectbutton's `options` input is typed `any[]`, and a ReadonlyArray is
   // not assignable to it under strictTemplates.

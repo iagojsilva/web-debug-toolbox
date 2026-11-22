@@ -62,13 +62,23 @@ describe('toRepeaterImport', () => {
   });
 
   it('replaces unsupported methods', () => {
-    const put = toRepeaterImport(request({ method: 'PUT' }));
-    expect(put.method).toBe('POST');
-    expect(put.body).toBe('{"user":"adm"}');
-    expect(put.warnings[0]).toContain('PUT');
+    const trace = toRepeaterImport(request({ method: 'TRACE' }));
+    expect(trace.method).toBe('POST');
+    expect(trace.body).toBe('{"user":"adm"}');
+    expect(trace.warnings[0]).toContain('TRACE');
 
-    const options = toRepeaterImport(request({ method: 'OPTIONS', body: body(null) }));
-    expect(options.method).toBe('GET');
+    const connect = toRepeaterImport(request({ method: 'CONNECT', body: body(null) }));
+    expect(connect.method).toBe('GET');
+  });
+
+  it('keeps PUT, PATCH, HEAD and OPTIONS', () => {
+    expect(toRepeaterImport(request({ method: 'PUT' })).body).toBe('{"user":"adm"}');
+    expect(toRepeaterImport(request({ method: 'PATCH' })).method).toBe('PATCH');
+    const head = toRepeaterImport(request({ method: 'HEAD', body: body(null) }));
+    expect([head.method, head.body]).toEqual(['HEAD', null]);
+    const options = toRepeaterImport(request({ method: 'OPTIONS' }));
+    expect(options.method).toBe('OPTIONS');
+    expect(options.warnings).toContain('The request body was dropped: OPTIONS requests are sent without a body');
   });
 
   it('keeps DELETE with its body', () => {

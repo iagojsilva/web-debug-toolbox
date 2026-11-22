@@ -1,7 +1,7 @@
 // Turns a request captured by the proxy into Request Repeater inputs (the same shape as a cURL
 // import). Pure, no Angular imports. Tests: send-to-repeater.spec.ts.
 import { CurlImport } from '../request-repeater/curl-import';
-import { HTTP_METHODS, HttpMethod, methodHasBody } from '../request-repeater/request-repeater.models';
+import { HttpMethod, isHttpMethod, methodHasBody } from '../request-repeater/request-repeater.models';
 import { CapturedRequest } from './proxy.models';
 
 /** Connection-level headers, and ones the repeater's HTTP client computes itself. */
@@ -23,8 +23,8 @@ export function toRepeaterImport(request: CapturedRequest): CurlImport {
   const hasBody = body.sizeBytes > 0;
 
   let method: HttpMethod;
-  if ((HTTP_METHODS as readonly string[]).includes(request.method)) {
-    method = request.method as HttpMethod;
+  if (isHttpMethod(request.method)) {
+    method = request.method;
   } else {
     method = hasBody ? 'POST' : 'GET';
     warnings.push(`The ${request.method} method is not supported by the repeater and was replaced by ${method}`);
@@ -33,7 +33,7 @@ export function toRepeaterImport(request: CapturedRequest): CurlImport {
   let text: string | null = null;
   if (hasBody) {
     if (!methodHasBody(method)) {
-      warnings.push('The request body was dropped: GET requests are sent without a body');
+      warnings.push(`The request body was dropped: ${method} requests are sent without a body`);
     } else if (body.isBinary || body.text === null) {
       warnings.push(
         body.decodeError

@@ -135,7 +135,19 @@ fn request_method_and_body_are_optional_in_json() {
     assert_eq!(m, HttpMethod::Post);
     let m: HttpMethod = serde_json::from_value(json!("DELETE")).unwrap();
     assert_eq!((m, m.as_str()), (HttpMethod::Delete, "DELETE"));
-    assert!(serde_json::from_value::<HttpMethod>(json!("PUT")).is_err());
-    assert!(!HttpMethod::Get.has_body());
-    assert!(HttpMethod::Post.has_body() && HttpMethod::Delete.has_body());
+    assert!(serde_json::from_value::<HttpMethod>(json!("TRACE")).is_err());
+    assert!(serde_json::from_value::<HttpMethod>(json!("put")).is_err());
+    for (name, method, body) in [
+        ("GET", HttpMethod::Get, false),
+        ("POST", HttpMethod::Post, true),
+        ("PUT", HttpMethod::Put, true),
+        ("PATCH", HttpMethod::Patch, true),
+        ("DELETE", HttpMethod::Delete, true),
+        ("HEAD", HttpMethod::Head, false),
+        ("OPTIONS", HttpMethod::Options, false),
+    ] {
+        let m: HttpMethod = serde_json::from_value(json!(name)).unwrap();
+        assert_eq!((m, m.as_str(), m.has_body()), (method, name, body));
+        assert_eq!(reqwest::Method::from(m).as_str(), name);
+    }
 }

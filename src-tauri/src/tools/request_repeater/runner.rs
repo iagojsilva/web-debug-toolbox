@@ -24,7 +24,7 @@ pub const BODY_CAP: usize = 1_048_576;
 pub const PLACEHOLDER: &str = "[PLACEHOLDER]";
 /// Largest accepted body template.
 pub const MAX_BODY_TEMPLATE: usize = 1_048_576;
-/// Content-Type sent with a POST/DELETE body when no Content-Type header is set (as curl -d does).
+/// Content-Type sent with a request body when no Content-Type header is set (as curl -d does).
 pub const FORM_CONTENT_TYPE: &str = "application/x-www-form-urlencoded";
 
 pub const MIN_CONCURRENCY: usize = 1;
@@ -53,7 +53,7 @@ pub struct PreparedRequest {
     pub method: HttpMethod,
     /// Final URL to request.
     pub url: String,
-    /// Body to send (POST/DELETE with a non-empty body template), after substitution.
+    /// Body to send (a method with a body and a non-empty body template), after substitution.
     pub body: Option<String>,
 }
 
@@ -186,7 +186,7 @@ fn build_headers(
     (map, sent)
 }
 
-/// Whether the URL template or (for POST/DELETE) the body contains [`PLACEHOLDER`], i.e. whether the
+/// Whether the URL template or (for methods with a body) the body contains [`PLACEHOLDER`], i.e. whether the
 /// values are used. Without one, a run is a single request sent as-is.
 pub fn uses_values(req: &RepeaterRequest) -> bool {
     req.url_template.contains(PLACEHOLDER)

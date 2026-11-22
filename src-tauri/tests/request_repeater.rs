@@ -672,6 +672,53 @@ async fn delete_requests_are_sent_per_value() {
 }
 
 #[tokio::test]
+async fn put_patch_head_and_options_are_sent_with_their_method() {
+    let server = MockServer::start().await;
+    for m in ["PUT", "PATCH"] {
+        Mock::given(method(m))
+            .and(path("/items/7"))
+            .and(body_string("name=x"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(m))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    Mock::given(method("HEAD"))
+        .respond_with(ResponseTemplate::new(200).insert_header("x-head", "1"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("OPTIONS"))
+        .respond_with(ResponseTemplate::new(204).insert_header("allow", "GET, PUT"))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    for (m, status, body) in [
+        (HttpMethod::Put, 200, Some("PUT")),
+        (HttpMethod::Patch, 200, Some("PATCH")),
+        (HttpMethod::Head, 200, None),
+        (HttpMethod::Options, 204, None),
+    ] {
+        let mut req = request(
+            format!("{}/items/[PLACEHOLDER]", server.uri()),
+            &["7"],
+            RepeaterOptions::default(),
+        );
+        req.method = m;
+        req.body_template = Some("name=x".into());
+        let (summary, events) = run_to_end(req).await;
+        assert_eq!(summary.ok, 1, "{m:?}");
+        let r = &finished_results(&events)[0];
+        assert_eq!((r.method.as_str(), r.status), (m.as_str(), Some(status)));
+        assert_eq!(r.request_body.is_some(), m.has_body());
+        if let Some(b) = body {
+            assert_eq!(r.body.as_deref(), Some(b));
+        }
+    }
+}
+
+#[tokio::test]
 async fn get_results_report_the_method_and_no_body() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))

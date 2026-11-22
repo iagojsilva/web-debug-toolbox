@@ -7,7 +7,8 @@ pub struct RepeaterRequest {
     /// GET when absent.
     #[serde(default)]
     pub method: HttpMethod,
-    /// POST/DELETE body; [PLACEHOLDER] is substituted like in the URL. Ignored for GET.
+    /// Request body; [PLACEHOLDER] is substituted like in the URL. Only sent for methods with a
+    /// body (see [`HttpMethod::has_body`]).
     #[serde(default)]
     pub body_template: Option<String>,
     /// Raw lines; the backend applies trim / skip-empty / encode.
@@ -21,7 +22,11 @@ pub enum HttpMethod {
     #[default]
     Get,
     Post,
+    Put,
+    Patch,
     Delete,
+    Head,
+    Options,
 }
 
 impl HttpMethod {
@@ -29,13 +34,21 @@ impl HttpMethod {
         match self {
             HttpMethod::Get => "GET",
             HttpMethod::Post => "POST",
+            HttpMethod::Put => "PUT",
+            HttpMethod::Patch => "PATCH",
             HttpMethod::Delete => "DELETE",
+            HttpMethod::Head => "HEAD",
+            HttpMethod::Options => "OPTIONS",
         }
     }
 
-    /// Whether requests of this method carry the body template (POST and DELETE, not GET).
+    /// Whether requests of this method carry the body template: POST, PUT, PATCH and DELETE
+    /// (not GET, HEAD or OPTIONS).
     pub fn has_body(self) -> bool {
-        !matches!(self, HttpMethod::Get)
+        matches!(
+            self,
+            HttpMethod::Post | HttpMethod::Put | HttpMethod::Patch | HttpMethod::Delete
+        )
     }
 }
 
@@ -44,7 +57,11 @@ impl From<HttpMethod> for reqwest::Method {
         match m {
             HttpMethod::Get => reqwest::Method::GET,
             HttpMethod::Post => reqwest::Method::POST,
+            HttpMethod::Put => reqwest::Method::PUT,
+            HttpMethod::Patch => reqwest::Method::PATCH,
             HttpMethod::Delete => reqwest::Method::DELETE,
+            HttpMethod::Head => reqwest::Method::HEAD,
+            HttpMethod::Options => reqwest::Method::OPTIONS,
         }
     }
 }
@@ -113,11 +130,11 @@ pub enum RepeaterEvent {
 pub struct RepeaterResult {
     /// Processed value before URL-encoding.
     pub value: String,
-    /// "GET", "POST" or "DELETE".
+    /// The method sent, e.g. "GET" or "PUT".
     pub method: String,
     /// URL actually requested.
     pub url: String,
-    /// Body actually sent (POST/DELETE), after substitution.
+    /// Body actually sent (methods with a body), after substitution.
     pub request_body: Option<String>,
     /// URL of the response, after redirects.
     pub final_url: Option<String>,

@@ -61,7 +61,7 @@ export class RequestRepeaterService {
   // ---- Form state ----
   readonly template = signal('');
   readonly method = signal<HttpMethod>('GET');
-  /** POST/DELETE body template; kept while GET is selected, but not sent. */
+  /** Body template; kept while a method without a body is selected, but not sent. */
   readonly bodyText = signal('');
   readonly valuesText = signal('');
   readonly options = signal<RepeaterFormOptions>({ ...DEFAULT_FORM_OPTIONS });
@@ -123,7 +123,7 @@ export class RequestRepeaterService {
   });
   readonly valueCount = computed(() => this.processedValues().length);
 
-  /** Whether [PLACEHOLDER] is in the URL or (POST/DELETE) the body; without it a run is one request. */
+  /** Whether [PLACEHOLDER] is in the URL or (methods with a body) the body; without it a run is one request. */
   readonly usesValues = computed(() => usesValues(this.template(), this.method(), this.bodyText()));
 
   /** Values panel: folded while the values are unused, unfolded when a placeholder appears. */
