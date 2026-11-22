@@ -1,0 +1,52 @@
+:host {
+  display: block;
+  height: 100%;
+  overflow: auto;
+}
+
+.detail {
+  padding: 0 0.75rem 0.75rem;
+}
+
+:host ::ng-deep .detail-error {
+  margin: 0.75rem 0 0;
+}
+
+.first-line {
+  font-weight: 600;
+  margin-bottom: 0.75rem;
+  word-break: break-all;
+}
+
+h4 {
+  margin: 1rem 0 0.5rem;
+}
+
+.kv-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+
+  th,
+  td {
+    text-align: left;
+    vertical-align: top;
+    padding: 0.25rem 0.5rem;
+    border-bottom: 1px solid var(--p-content-border-color);
+    word-break: break-all;
+  }
+
+  th {
+    width: 30%;
+    font-weight: 500;
+    color: var(--p-text-muted-color);
+  }
+}
+
+.placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  color: var(--p-text-muted-color);
+}

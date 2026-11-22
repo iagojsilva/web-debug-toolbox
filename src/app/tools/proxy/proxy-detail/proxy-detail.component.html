@@ -1,0 +1,51 @@
+@if (entry(); as e) {
+  <div class="detail">
+    @if (e.error) {
+      <p-message severity="error" styleClass="detail-error" data-testid="entry-error">{{ e.error }}</p-message>
+    }
+    <p-tabs [value]="e.response ? 'response' : 'request'" class="tabs">
+      <p-tablist>
+        <p-tab value="request">Request</p-tab>
+        <p-tab value="response" [disabled]="!e.response">Response</p-tab>
+      </p-tablist>
+      <p-tabpanels>
+        <p-tabpanel value="request">
+          <div class="mono first-line">{{ e.request.method }} {{ e.request.url }}</div>
+          <table class="kv-table">
+            <tbody>
+              @for (h of e.request.headers; track trackHeader($index, h)) {
+                <tr>
+                  <th class="mono">{{ h.name }}</th>
+                  <td class="mono">{{ h.value }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+          @if (e.request.body.sizeBytes > 0) {
+            <h4>Body</h4>
+            <app-proxy-body [body]="e.request.body" [contentType]="requestType()" />
+          }
+        </p-tabpanel>
+        <p-tabpanel value="response">
+          @if (e.response; as r) {
+            <div class="mono first-line">HTTP {{ r.status }} · {{ r.durationMs }} ms</div>
+            <table class="kv-table">
+              <tbody>
+                @for (h of r.headers; track trackHeader($index, h)) {
+                  <tr>
+                    <th class="mono">{{ h.name }}</th>
+                    <td class="mono">{{ h.value }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+            <h4>Body</h4>
+            <app-proxy-body [body]="r.body" [contentType]="responseType()" />
+          }
+        </p-tabpanel>
+      </p-tabpanels>
+    </p-tabs>
+  </div>
+} @else {
+  <div class="placeholder">Select a request</div>
+}

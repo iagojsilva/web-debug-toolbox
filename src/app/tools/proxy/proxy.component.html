@@ -1,0 +1,188 @@
+<div class="page">
+  <header class="tool-header">
+    <div class="title-row">
+      <h1>{{ toolName }}</h1>
+      @if (svc.upstreamProxy(); as up) {
+        <p-tag severity="warn" icon="pi pi-directions" [value]="'Forwarding via ' + up" />
+      }
+    </div>
+    <p>{{ toolDescription }}</p>
+  </header>
+
+  @if (svc.error(); as err) {
+    <p-message severity="error" [closable]="true" (onClose)="svc.dismissError()" data-testid="proxy-error">
+      {{ err }}
+    </p-message>
+  }
+
+  <section class="controls">
+    <div class="control-row">
+      <label for="proxy-port">Port</label>
+      <p-inputnumber
+        inputId="proxy-port"
+        [ngModel]="svc.config().port"
+        (ngModelChange)="svc.setPort($event)"
+        [useGrouping]="false"
+        [min]="1"
+        [max]="65535"
+        [disabled]="svc.running()"
+        [invalid]="!!svc.portError()"
+        inputStyleClass="port-input mono"
+        data-testid="proxy-port"
+      />
+      <p-checkbox
+        inputId="proxy-insecure"
+        [binary]="true"
+        [ngModel]="svc.config().acceptInvalidCerts"
+        (ngModelChange)="svc.setAcceptInvalidCerts($event)"
+        [disabled]="svc.running()"
+      />
+      <label
+        for="proxy-insecure"
+        class="check-label"
+        pTooltip="Forward to sites with self-signed or otherwise invalid certificates instead of answering 502"
+        [showDelay]="400"
+      >
+        Accept invalid upstream certificates
+      </label>
+
+      <span class="spacer"></span>
+
+      @if (svc.running()) {
+        <p-tag severity="success" icon="pi pi-circle-fill" [value]="'Listening on ' + listenAddress()" data-testid="proxy-state" />
+        <p-button
+          label="Open browser"
+          icon="pi pi-external-link"
+          severity="secondary"
+          [outlined]="true"
+          pTooltip="Start Chrome/Chromium with its own profile, using this proxy and trusting its certificates"
+          [showDelay]="400"
+          (onClick)="svc.openBrowser()"
+          data-testid="open-browser"
+        />
+        <p-button label="Stop" icon="pi pi-stop" severity="danger" [loading]="svc.busy()" (onClick)="svc.stop()" data-testid="proxy-stop" />
+      } @else {
+        <p-tag severity="secondary" value="Stopped" data-testid="proxy-state" />
+        <p-button
+          label="Start"
+          icon="pi pi-play"
+          [loading]="svc.busy()"
+          [disabled]="!!svc.portError()"
+          (onClick)="svc.start()"
+          data-testid="proxy-start"
+        />
+      }
+    </div>
+    @if (svc.portError(); as err) {
+      <small class="field-error">{{ err }}</small>
+    }
+    @if (svc.browserNotice(); as notice) {
+      <small class="field-hint"><i class="pi pi-check"></i> {{ notice }}</small>
+    }
+    <small class="field-hint setup-hint">
+      Use <b>Open browser</b>, or set any browser's HTTP and HTTPS proxy to
+      <span class="mono">127.0.0.1:{{ svc.config().port }}</span>. For HTTPS, that browser has to trust the CA certificate:
+      download it from <span class="mono">{{ caUrl }}</span> while browsing through the proxy
+      @if (svc.status().caCertPath; as path) {
+        or import <span class="mono">{{ path }}</span>
+        <p-button icon="pi pi-copy" [text]="true" size="small" ariaLabel="Copy the CA file path" (onClick)="copyCaPath()" />
+      }
+    </small>
+  </section>
+
+  <section class="history">
+    <div class="history-toolbar">
+      <p-iconfield class="filter">
+        <p-inputicon styleClass="pi pi-search" />
+        <input
+          pInputText
+          type="text"
+          placeholder="Filter by method, URL or status"
+          [ngModel]="svc.filter()"
+          (ngModelChange)="svc.filter.set($event)"
+          data-testid="proxy-filter"
+        />
+      </p-iconfield>
+      <span class="muted">{{ countLabel() }}</span>
+      <span class="spacer"></span>
+      <p-button
+        label="Clear"
+        icon="pi pi-trash"
+        severity="secondary"
+        [text]="true"
+        [disabled]="svc.entries().length === 0"
+        (onClick)="svc.clear()"
+        data-testid="proxy-clear"
+      />
+    </div>
+
+    <div class="split-wrapper">
+      <p-splitter [panelSizes]="[60, 40]" [minSizes]="[25, 20]" styleClass="history-splitter">
+        <ng-template #panel>
+          <div class="table-pane">
+            <p-table
+              [value]="svc.visibleEntries()"
+              dataKey="key"
+              selectionMode="single"
+              [selection]="svc.selected()"
+              (selectionChange)="onSelectionChange($event)"
+              [metaKeySelection]="false"
+              [scrollable]="true"
+              scrollHeight="flex"
+              [virtualScroll]="useVirtualScroll()"
+              [virtualScrollItemSize]="virtualScrollItemSize"
+              [rowTrackBy]="trackEntry"
+              size="small"
+              styleClass="history-table"
+            >
+              <ng-template #header>
+                <tr>
+                  <th class="col-index">#</th>
+                  <th class="col-method">Method</th>
+                  <th class="col-host">Host</th>
+                  <th class="col-path">Path</th>
+                  <th class="col-status">Status</th>
+                  <th class="col-type">Type</th>
+                  <th class="col-size">Size</th>
+                  <th class="col-time">Time</th>
+                </tr>
+              </ng-template>
+              <ng-template #body let-e>
+                <tr [pSelectableRow]="e" [class.failed]="e.state === 'failed'">
+                  <td class="col-index">{{ e.key }}</td>
+                  <td class="col-method mono">{{ e.request.method }}</td>
+                  <td class="col-host"><span class="ellipsis">{{ e.host }}</span></td>
+                  <td class="col-path">
+                    <span class="mono ellipsis" [pTooltip]="e.error ?? e.request.url" tooltipPosition="top" [showDelay]="500">{{ e.path }}</span>
+                  </td>
+                  <td class="col-status"><p-tag [value]="statusLabel(e)" [severity]="statusSeverity(e)" /></td>
+                  <td class="col-type"><span class="ellipsis">{{ type(e) }}</span></td>
+                  <td class="col-size">{{ e.response ? formatSize(e.response.body.sizeBytes) : '' }}</td>
+                  <td class="col-time">{{ e.durationMs === null ? '' : e.durationMs + ' ms' }}</td>
+                </tr>
+              </ng-template>
+              <ng-template #emptymessage>
+                <tr>
+                  <td colspan="8" class="empty">
+                    @if (svc.entries().length > 0) {
+                      No requests match this filter
+                    } @else if (svc.running()) {
+                      Waiting for requests… browse through the proxy to see them here
+                    } @else {
+                      Start the proxy, then browse through it
+                    }
+                  </td>
+                </tr>
+              </ng-template>
+            </p-table>
+          </div>
+        </ng-template>
+        <ng-template #panel>
+          <div class="detail-pane">
+            <app-proxy-detail [entry]="svc.selected()" />
+          </div>
+        </ng-template>
+      </p-splitter>
+    </div>
+  </section>
+</div>

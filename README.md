@@ -64,3 +64,7 @@ src-tauri/src/tools/ one module per tool (backend)
 ```
 
 Settings are stored in `~/.config/dev.iago.webdebugtoolbox/settings.json`.
+
+## Proxy tool
+
+Start it, then click **Open browser**: Chrome/Chromium starts with its own profile, sends everything through the proxy (127.0.0.1:8888 by default) and accepts the proxy's certificates, so HTTPS is visible without installing anything. For another browser, set its HTTP/HTTPS proxy to `127.0.0.1:8888` and import the CA from `http://wdt.proxy/ca.crt` (or `~/.config/dev.iago.webdebugtoolbox/proxy-ca.pem`) as a trusted authority. The CA's private key stays in that folder (`proxy-ca-key.pem`); delete both files to get a new CA.

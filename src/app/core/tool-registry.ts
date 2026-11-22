@@ -11,5 +11,13 @@ export const TOOLS: ToolDefinition[] = [
       import('../tools/request-repeater/request-repeater.component')
         .then(m => m.RequestRepeaterComponent),
   },
+  {
+    id: 'proxy',
+    name: 'Proxy',
+    description: 'Intercepting HTTP(S) proxy: browse through it and inspect every request and response',
+    icon: 'pi pi-arrow-right-arrow-left',
+    keywords: ['proxy', 'intercept', 'mitm', 'https', 'history', 'browser', 'traffic'],
+    loadComponent: () => import('../tools/proxy/proxy.component').then(m => m.ProxyComponent),
+  },
   // @tool-registry-end  (scaffold script inserts above this line)
 ];

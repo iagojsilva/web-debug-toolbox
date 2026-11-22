@@ -12,11 +12,12 @@ Tools run with native access to the computer through a Rust backend, not the bro
 - An app shell with a sidebar listing the tools and a main area showing the selected tool.
 - An app-wide **Settings** page with an HTTP proxy that is saved to disk.
 - Tool #1: the **Request Repeater**.
+- Tool #2: the **Proxy**, an intercepting HTTP(S) proxy for the browser (§8).
 - A **scaffold script** that creates new tools.
 - **Automated tests**, run with `cargo test` and `pnpm test`.
 
 ### 1.2 Out of scope for v1
-Windows and macOS builds, installers and packaging, saving results across restarts, run history, exporting results, HTTP methods other than GET, POST and DELETE, a placeholder in headers, SOCKS or authenticated proxies, cookie jars, keyboard shortcuts, and loading plugins at runtime.
+Windows and macOS builds, installers and packaging, saving results across restarts, run history, exporting results, HTTP methods other than GET, POST and DELETE, a placeholder in headers, SOCKS or authenticated proxies, cookie jars, keyboard shortcuts, loading plugins at runtime, and the Proxy features listed in §8.8.
 
 ---
 
@@ -38,7 +39,8 @@ Windows and macOS builds, installers and packaging, saving results across restar
 
 ### 2.1 Rust dependencies
 `tauri` 2, `serde` + `serde_json`, `tokio` (features: `rt-multi-thread`, `macros`, `time`, `sync`), `futures`, `tokio-util` (for `CancellationToken`), `reqwest` (`default-features = false`, features: `rustls-tls`, `gzip`, `brotli`, `deflate`, `stream`), `url`, `percent-encoding`, `uuid` (`v4`), `thiserror`.
-Dev-dependencies: `wiremock`, `tokio` (`test-util`).
+For the Proxy: `hyper` 1 (`server`, `http1`), `hyper-util` (`tokio`), `http-body-util`, `bytes`, `tokio-rustls` (`ring`, `tls12`, no default features), `rcgen` 0.13 (`crypto`, `pem`, `ring`), `ring`, `base64`, `flate2`, `brotli`, `time`; `tokio` also gets `net` and `io-util`.
+Dev-dependencies: `wiremock`, `tokio` (`test-util`, `process`), `tempfile`.
 
 ### 2.2 Commands
 | Command | Purpose |
@@ -73,6 +75,14 @@ web-debug-toolbox/
 │   │   │       └── settings-page.component.ts|html|scss
 │   │   ├── layout/sidebar/sidebar.component.ts|html|scss
 │   │   └── tools/
+│   │       ├── proxy/
+│   │       │   ├── proxy.component.ts|html|scss
+│   │       │   ├── proxy.service.ts            # state, start/stop, events
+│   │       │   ├── proxy.models.ts
+│   │       │   ├── proxy-history.ts            # pure history logic
+│   │       │   ├── proxy-config.ts             # saved port/options
+│   │       │   ├── proxy-detail/               # request/response pane + body viewer
+│   │       │   └── *.spec.ts
 │   │       └── request-repeater/
 │   │           ├── request-repeater.component.ts|html|scss
 │   │           ├── request-repeater.service.ts      # state + run logic
@@ -95,12 +105,21 @@ web-debug-toolbox/
     │   │   └── http.rs                   # shared reqwest client builder
     │   └── tools/
     │       ├── mod.rs
+    │       ├── proxy/
+    │       │   ├── mod.rs                # #[tauri::command] fns, ProxyState
+    │       │   ├── models.rs
+    │       │   ├── server.rs             # listener, CONNECT/TLS interception, forwarding
+    │       │   ├── ca.rs                 # local CA + per-host certificates
+    │       │   ├── capture.rs            # body recording and decoding for display
+    │       │   ├── browser.rs            # "Open browser" (Chromium flags)
+    │       │   └── *_tests.rs
     │       └── request_repeater/
     │           ├── mod.rs                # #[tauri::command] fns
     │           ├── models.rs
     │           └── runner.rs             # core logic, no Tauri types
     └── tests/
-        └── request_repeater.rs           # wiremock integration tests
+        ├── request_repeater.rs           # wiremock integration tests
+        └── proxy.rs                      # proxy integration tests (HTTP, HTTPS interception)
 ```
 
 ---
@@ -457,7 +476,84 @@ Rows that are pending show a `p-progressspinner` (small) in the Status cell.
 
 ---
 
-## 8. Testing Requirements (Definition of Done)
+## 8. Tool #2 — Proxy
+
+### 8.1 Purpose
+An intercepting proxy, like Burp's Proxy history: the browser sends its traffic through the app, which forwards it unchanged and lists every request and response, HTTPS included. v1 only **observes**: nothing is paused, edited or replayed.
+
+### 8.2 How it works
+- Listens on **127.0.0.1** only (never on other interfaces), port **8888** by default (8080 is left free for Burp/ZAP, which is the default of the app-wide upstream proxy in §5).
+- **Plain HTTP**: requests in absolute form (`GET http://host/path`) are forwarded.
+- **HTTPS**: `CONNECT host:port` is answered `200`; if the browser then starts a TLS handshake, the proxy completes it with a certificate for `host` signed by its own CA, reads the HTTP/1.1 requests inside (`https://host[:port]/path`) and forwards them. A tunnel that does not start with TLS is read as plain HTTP. Only HTTP/1.1 is offered to the browser (ALPN `http/1.1`).
+- **Forwarding** uses `app_core::http::client_builder` (so the app-wide upstream proxy in Settings applies) with: no redirects followed (the browser gets the 3xx), no automatic decompression (bodies are passed on byte for byte), no cookie store, 15 s connect timeout, 1 h total timeout. Hop-by-hop headers (`Connection` and the headers it names, `Keep-Alive`, `Proxy-Connection`, `Proxy-Authenticate`, `Proxy-Authorization`, `TE`, `Trailer`, `Transfer-Encoding`, `Upgrade`) are dropped in both directions, and `Host` on requests (set from the URL). Upstream certificates are verified unless **Accept invalid upstream certificates** is on.
+- The request body is read fully before forwarding. The response body is **streamed** to the browser while its first 4 MiB are recorded; the exchange is reported when the body ends.
+- Errors answer the browser with a short `text/plain` page starting with "Web Debug Toolbox proxy:": `502` when the upstream cannot be reached (including invalid upstream certificates), `501` for `Upgrade` requests (WebSockets are not supported yet), `400` for an unreadable request body.
+- **The proxy's own pages** (not recorded): requests to `http://wdt.proxy/` or to the proxy's own address get an info page, and `/ca.crt` (or `/cert`) on them downloads the CA certificate.
+- If the app-wide upstream proxy points at this proxy (a loopback host and the same port), starting fails with a validation error, since requests would loop.
+
+### 8.3 Certificate authority
+- Created on first use in the app config dir: `proxy-ca.pem` (certificate) and `proxy-ca-key.pem` (private key, mode `0600`). Reused afterwards; invalid or unreadable files are replaced by a new CA. ECDSA P-256, CN "Web Debug Toolbox Proxy CA", valid 10 years, CA with path length 0.
+- Host certificates: SAN = the CONNECT host (DNS name or IP), valid 1 year, signed by the CA, all sharing one key generated at startup; cached per host (cache emptied past 1,000 hosts). The chain sent is host certificate + CA.
+- **Open browser** avoids installing the CA: it starts the first Chromium-based browser found on `PATH` (`google-chrome`, `google-chrome-stable`, `chromium`, `chromium-browser`, `brave-browser`, `microsoft-edge`) with its own profile (`proxy-browser-profile` in the app config dir, kept between launches) and the flags `--proxy-server=http://127.0.0.1:<port>`, `--proxy-bypass-list=<-loopback>` (so localhost goes through the proxy too), `--ignore-certificate-errors-spki-list=<base64 SHA-256 of the CA public key>`, `--no-first-run`, `--no-default-browser-check`, opening `http://wdt.proxy/`. It needs the proxy to be running; without a browser it fails with a message explaining the manual setup.
+- Any other browser: set its HTTP and HTTPS proxy to `127.0.0.1:<port>` and import the CA (from `http://wdt.proxy/ca.crt` or the file path shown in the UI) as a trusted authority.
+
+### 8.4 Commands and events
+```rust
+#[tauri::command] fn proxy_status(state) -> ProxyStatus
+#[tauri::command] async fn proxy_start(config: ProxyConfig, on_event: Channel<ProxyEvent>, ...) -> Result<ProxyStatus, AppError>
+#[tauri::command] fn proxy_stop(state) -> ProxyStatus            // closes the listener and open connections
+#[tauri::command] fn proxy_attach(on_event: Channel<ProxyEvent>, state) -> ProxyStatus  // after a webview reload
+#[tauri::command] fn proxy_open_browser(state) -> Result<String, AppError>  // browser file name
+
+#[serde(rename_all = "camelCase", default)]
+pub struct ProxyConfig { pub port: u16 /* 8888 */, pub accept_invalid_certs: bool /* false */ }
+pub struct ProxyStatus { pub running: bool, pub port: Option<u16>, pub ca_cert_path: Option<String> }
+
+pub struct CapturedBody {
+    pub size_bytes: u64,            // on the wire (still compressed)
+    pub text: Option<String>,       // after Content-Encoding (gzip, x-gzip, deflate, br), ≤ 1 MiB, UTF-8
+    pub is_binary: bool,            // by Content-Type (image/* except SVG, audio/*, video/*, font/*, octet-stream, pdf, zip…) or NUL/invalid UTF-8
+    pub truncated: bool,
+    pub decoded_from: Option<String>,
+    pub decode_error: Option<String>, // e.g. zstd, which is not decoded
+}
+pub struct CapturedRequest { pub id: u64 /* from 1 per start */, pub started_at: u64 /* unix ms */,
+    pub method: String, pub url: String, pub headers: Vec<HeaderPair>, pub body: CapturedBody }
+pub struct CapturedResponse { pub status: u16, pub headers: Vec<HeaderPair>, pub body: CapturedBody, pub duration_ms: u64 }
+
+#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum ProxyEvent {
+    Request { request: CapturedRequest },          // before forwarding
+    Response { id: u64, response: CapturedResponse }, // body fully forwarded
+    Failed { id: u64, error: String, duration_ms: u64, response: Option<CapturedResponse> },
+}
+```
+`Failed` carries the response when the failure happened while streaming its body (upstream error, or the browser closed the connection early). A body that stops exactly at its `Content-Length`, and HEAD/204/304/1xx responses, count as complete.
+
+### 8.5 UI
+- Header (name, description) and, when the app-wide proxy is on, a warning tag "Forwarding via <url>".
+- Controls: **Port** (`p-inputnumber`, 1–65535, no grouping), **Accept invalid upstream certificates** (checkbox), both disabled while running; a state tag ("Stopped" / "Listening on 127.0.0.1:<port>"); **Start** / **Stop**; **Open browser** while running. Errors (port in use, loop, no browser…) show in a closable message. A hint explains the manual setup with `http://wdt.proxy/ca.crt` and the CA file path (with a copy button).
+- Port and the checkbox are saved in `localStorage` (key `wdt.proxy.config`); invalid saved values fall back to the defaults.
+- History: a filter input (case-insensitive; every space-separated word must appear in the method, URL, status or error), "N requests" / "N of M requests", and **Clear**. A `p-splitter` (60/40) holds the table and the detail pane.
+- Table columns: # (keeps increasing across restarts and clears), Method, Host, Path (path + query; tooltip with the full URL or the error), Status (tag: `…` pending, the code, or `ERR`; 2xx success, 3xx info, 4xx warn, 5xx and failures danger), Type (media type), Size (response on the wire), Time. Failed rows are red. Virtual scroll above 200 rows. At most **5,000** entries are kept; the oldest are dropped.
+- Detail pane: **Request** and **Response** tabs (Response selected when there is one): first line (`METHOD URL`, `HTTP status · time`), headers table, body. Bodies get the same views as the repeater (Pretty JSON / sandboxed HTML preview without network / Raw), size, "gzip-decoded", "cut to 1 MiB", and a Copy button; binary or undecodable bodies show a note instead.
+- The history lives in the root service: kept while navigating, lost when the app closes. The proxy keeps running while on other tools. After a webview reload the service asks `proxy_status` and, if the proxy is running, re-subscribes with `proxy_attach`.
+
+### 8.6 Validation
+Port 1–65535 (frontend and serde); "Port N is already in use"; "The proxy is already running"; the upstream loop check (§8.2).
+
+### 8.7 Acceptance criteria
+- [ ] With the proxy started and **Open browser**, browsing to an HTTPS site works without certificate warnings and every request appears with its response.
+- [ ] Compressed responses reach the browser intact and show decoded in the detail pane.
+- [ ] An unreachable host gives the browser a 502 page and a red row with the error.
+- [ ] Stopping the proxy closes the port; starting again keeps the history.
+
+### 8.8 Not in v1
+Pausing and editing requests (intercept), match-and-replace, sending to the repeater, WebSockets, HTTP/2 to the browser, scope/host filters, saving or exporting the history, listening on other interfaces, client certificates.
+
+---
+
+## 9. Testing Requirements (Definition of Done)
 `cargo test` and `pnpm test` MUST both pass.
 
 **Rust unit tests** (`runner.rs`, `settings.rs`, `http.rs`):
@@ -483,18 +579,22 @@ Rows that are pending show a `p-progressspinner` (small) in the Status cell.
 - the repeater service places out-of-order `Finished` events by index
 - the sidebar filter
 - the settings page save flow (with a mocked `TauriService`)
+- proxy history (events, restarts, the 5,000 limit, filter), saved proxy config, and the proxy service (start/stop/attach/errors)
+
+**Proxy tests** (`tools/proxy/*_tests.rs`, `tests/proxy.rs`): body decoding (gzip/br/deflate, cut streams, binary detection, limits), CA creation/reload/permissions and host certificates, hop-by-hop filtering, the loop check, browser lookup and flags; integration through real sockets: HTTP exchange, request bodies, compressed responses, unreachable upstream, the CA download page, HTTPS interception verified by a client that trusts only the proxy CA, invalid upstream certificates, and stopping. An ignored test runs real headless Chrome through the proxy (`cargo test --test proxy real_chrome -- --ignored`).
 
 ---
 
-## 9. Non-functional
+## 10. Non-functional
 - The UI MUST stay responsive with 1,000 results. Enable the table's virtual scroll when there are more than 200 rows.
 - No `unwrap()`/`expect()` on user input or I/O paths in Rust.
 - Tauri capabilities stay minimal: `core:default` plus nothing else for v1. All HTTP goes through Rust.
-- No telemetry and no outbound calls except those the user triggers.
+- No telemetry and no outbound calls except those the user triggers (for the Proxy, the browser's own requests).
+- The Proxy listens on 127.0.0.1 only.
 
 ---
 
-## 10. Roadmap (not v1)
+## 11. Roadmap (not v1)
 HTTP methods other than GET, POST and DELETE; multipart and file bodies; a placeholder in headers; multiple named placeholders; loading values from a file; export to CSV/JSON and copy as cURL; run history; SOCKS and authenticated proxies; a cookie jar option; keyboard shortcuts; Windows/macOS builds and Linux packages (.deb/AppImage).
 
 Candidate future tools: JWT decoder, Base64/URL encoder and decoder, hash generator, response diff, header inspector, cURL ↔ request converter, regex tester, local port scanner.

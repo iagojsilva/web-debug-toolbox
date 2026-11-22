@@ -5,6 +5,7 @@ pub mod tools;
 use tauri::Manager;
 
 use crate::app_core::settings::{load_from, SettingsState, SETTINGS_FILE};
+use crate::tools::proxy::ProxyState;
 use crate::tools::request_repeater::RepeaterState;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -22,6 +23,7 @@ pub fn run() {
                     fallback
                 }
             };
+            app.manage(ProxyState::new(dir.clone()));
             let path = dir.join(SETTINGS_FILE);
             let settings = load_from(&path);
             app.manage(SettingsState::new(settings, path));
@@ -37,6 +39,11 @@ pub fn run() {
             tools::request_repeater::repeater_run,
             tools::request_repeater::repeater_cancel,
             tools::request_repeater::repeater_fetch_stylesheets,
+            tools::proxy::proxy_status,
+            tools::proxy::proxy_start,
+            tools::proxy::proxy_stop,
+            tools::proxy::proxy_attach,
+            tools::proxy::proxy_open_browser,
             // @commands-end
         ])
         .run(tauri::generate_context!());

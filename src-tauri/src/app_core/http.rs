@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use reqwest::redirect::Policy;
-use reqwest::{Client, Proxy};
+use reqwest::{Client, ClientBuilder, Proxy};
 
 use crate::app_core::settings::{validate as validate_settings, AppSettings};
 use crate::error::{error_chain, AppError};
@@ -35,6 +35,17 @@ impl Default for ClientOptions {
 /// Builds a client applying the timeout, redirect policy, TLS leniency, the
 /// app-wide proxy and the default User-Agent. No cookie store is used.
 pub fn build_client(opts: &ClientOptions, settings: &AppSettings) -> Result<Client, AppError> {
+    client_builder(opts, settings)?.build().map_err(|e| {
+        AppError::Internal(format!("Could not build HTTP client: {}", error_chain(&e)))
+    })
+}
+
+/// The builder behind [`build_client`], for tools that need extra client settings (the
+/// intercepting proxy turns off automatic decompression). Same defaults and app-wide proxy.
+pub fn client_builder(
+    opts: &ClientOptions,
+    settings: &AppSettings,
+) -> Result<ClientBuilder, AppError> {
     let redirect = if opts.follow_redirects {
         Policy::limited(MAX_REDIRECTS)
     } else {
@@ -56,10 +67,7 @@ pub fn build_client(opts: &ClientOptions, settings: &AppSettings) -> Result<Clie
         // Ignore HTTP(S)_PROXY env vars: only the app setting decides.
         builder = builder.no_proxy();
     }
-
-    builder.build().map_err(|e| {
-        AppError::Internal(format!("Could not build HTTP client: {}", error_chain(&e)))
-    })
+    Ok(builder)
 }
 
 #[cfg(test)]
