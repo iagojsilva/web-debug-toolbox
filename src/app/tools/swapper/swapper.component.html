@@ -1,0 +1,154 @@
+<div class="page">
+  <header class="tool-header">
+    <h1>{{ toolName }}</h1>
+    <p>{{ toolDescription }}</p>
+  </header>
+
+  @if (svc.error(); as err) {
+    <p-message severity="error" [closable]="true" (onClose)="svc.error.set(null)">{{ err }}</p-message>
+  }
+
+  <section class="slots">
+    @for (slot of slotNames; track slot) {
+      @let r = svc.slots()[slot];
+      <div class="slot" [class.is-base]="svc.base() === slot" [attr.data-testid]="'slot-' + slot">
+        <div class="slot-head">
+          <span class="slot-name">Request {{ slot }}</span>
+          <p-radiobutton
+            [inputId]="'base-' + slot"
+            name="swapper-base"
+            [value]="slot"
+            [ngModel]="svc.base()"
+            (ngModelChange)="svc.setBase($event)"
+          />
+          <label [for]="'base-' + slot" class="base-label">Repeat this one</label>
+          <span class="spacer"></span>
+          @if (r) {
+            <p-button icon="pi pi-times" [text]="true" size="small" severity="secondary" ariaLabel="Clear slot" (onClick)="svc.clearSlot(slot)" />
+          }
+        </div>
+        @if (r) {
+          <div class="mono slot-line" [pTooltip]="r.url" tooltipPosition="top" [showDelay]="400">
+            <b>{{ r.method }}</b> {{ r.url }}
+          </div>
+          <div class="muted">{{ summary(r) }}</div>
+          @if (r.bodyNote) {
+            <small class="field-warning"><i class="pi pi-exclamation-triangle"></i> {{ r.bodyNote }}</small>
+          }
+        } @else {
+          <div class="muted empty-slot">
+            Empty. In the Proxy, right-click a request → <b>Send to Swapper as {{ slot }}</b>.
+          </div>
+        }
+      </div>
+    }
+  </section>
+
+  @if (svc.ready()) {
+    <section class="swap">
+      <div class="swap-toolbar">
+        <span class="swap-title">
+          Values from <b>{{ svc.other() }}</b> to put into <b>{{ svc.base() }}</b>
+        </span>
+        <span class="muted">{{ svc.checkedCount() }} selected</span>
+        <span class="spacer"></span>
+        <p-checkbox inputId="hide-identical" [binary]="true" [ngModel]="svc.hideIdentical()" (ngModelChange)="svc.hideIdentical.set($event)" />
+        <label for="hide-identical">Hide identical ({{ svc.identicalCount() }})</label>
+        <p-button label="Select all differing" size="small" severity="secondary" [outlined]="true" (onClick)="svc.checkDiffering()" />
+        <p-button label="Clear" size="small" severity="secondary" [text]="true" [disabled]="svc.checkedCount() === 0" (onClick)="svc.clearChecks()" />
+      </div>
+
+      <table class="swap-table" data-testid="swap-table">
+        <thead>
+          <tr>
+            <th class="col-check"></th>
+            <th class="col-name">Name</th>
+            <th>{{ svc.base() }} (base)</th>
+            <th>{{ svc.other() }}</th>
+            <th class="col-state"></th>
+          </tr>
+        </thead>
+        @for (g of groups(); track g.kind) {
+          <tbody>
+            <tr class="group-row">
+              <td colspan="5">{{ g.label }}</td>
+            </tr>
+            @for (i of g.items; track trackItem($index, i)) {
+              <tr
+                class="item-row"
+                [class.checked]="svc.checked().has(i.key)"
+                [class.identical]="i.status === 'same'"
+                (click)="svc.toggle(i.key)"
+                [attr.data-key]="i.key"
+              >
+                <td class="col-check" (click)="$event.stopPropagation()">
+                  <p-checkbox
+                    [binary]="true"
+                    [ngModel]="svc.checked().has(i.key)"
+                    (ngModelChange)="svc.toggle(i.key, $event)"
+                    [ariaLabel]="action(i)"
+                  />
+                </td>
+                <td class="col-name mono"><span class="ellipsis" [pTooltip]="i.name" [showDelay]="400">{{ i.kind === 'path' ? 'segment ' + i.name : i.name }}</span></td>
+                <td class="mono value">
+                  @if (i.base) {
+                    <span class="ellipsis" [pTooltip]="i.base.value" [showDelay]="400">{{ i.base.value }}</span>
+                  } @else {
+                    <span class="muted">—</span>
+                  }
+                </td>
+                <td class="mono value">
+                  @if (i.other) {
+                    <span class="ellipsis" [pTooltip]="i.other.value" [showDelay]="400">{{ i.other.value }}</span>
+                  } @else {
+                    <span class="muted">—</span>
+                  }
+                </td>
+                <td class="col-state">
+                  <p-tag [value]="statusTag[i.status].label" [severity]="statusTag[i.status].severity" [pTooltip]="action(i)" [showDelay]="300" />
+                </td>
+              </tr>
+            }
+          </tbody>
+        } @empty {
+          <tbody>
+            <tr>
+              <td colspan="5" class="muted empty">Nothing to swap{{ svc.identicalCount() ? ' (all values are identical)' : '' }}.</td>
+            </tr>
+          </tbody>
+        }
+      </table>
+
+      <div class="fire-row">
+        <p-checkbox inputId="sw-redirects" [binary]="true" [ngModel]="svc.options().followRedirects" (ngModelChange)="svc.setOption('followRedirects', $event)" />
+        <label for="sw-redirects">Follow redirects</label>
+        <p-checkbox inputId="sw-insecure" [binary]="true" [ngModel]="svc.options().acceptInvalidCerts" (ngModelChange)="svc.setOption('acceptInvalidCerts', $event)" />
+        <label for="sw-insecure">Accept invalid certificates</label>
+        <span class="spacer"></span>
+        <p-button
+          label="Fire"
+          icon="pi pi-bolt"
+          [loading]="svc.running()"
+          (onClick)="svc.fire()"
+          pTooltip="Send the swapped request and the unchanged base, and compare the responses"
+          [showDelay]="400"
+          data-testid="fire"
+        />
+      </div>
+
+      <p-panel header="Request to fire" [toggleable]="true" [collapsed]="true" toggler="header" styleClass="preview-panel">
+        <pre class="mono preview" data-testid="preview">{{ preview() }}</pre>
+      </p-panel>
+    </section>
+  }
+
+  @if (svc.results(); as res) {
+    <section class="results" data-testid="results">
+      <p-message [severity]="res.comparison.severity" data-testid="comparison">{{ res.comparison.text }}</p-message>
+      <div class="result-columns">
+        <app-swapper-result [result]="res.base" [title]="svc.base() + ' unchanged (base)'" />
+        <app-swapper-result [result]="res.swapped" [title]="svc.base() + ' with ' + svc.other() + '\'s values'" />
+      </div>
+    </section>
+  }
+</div>

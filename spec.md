@@ -13,6 +13,7 @@ Tools run with native access to the computer through a Rust backend, not the bro
 - An app-wide **Settings** page with an HTTP proxy that is saved to disk.
 - Tool #1: the **Request Repeater**.
 - Tool #2: the **Proxy**, an intercepting HTTP(S) proxy for the browser (§8).
+- Tool #3: the **Swapper**, which repeats a request with values taken from another one (§9).
 - A **scaffold script** that creates new tools.
 - **Automated tests**, run with `cargo test` and `pnpm test`.
 
@@ -83,6 +84,13 @@ web-debug-toolbox/
 │   │       │   ├── proxy-config.ts             # saved port/options
 │   │       │   ├── proxy-detail/               # request/response pane + body viewer
 │   │       │   └── *.spec.ts
+│   │       ├── swapper/
+│   │       │   ├── swapper.component.ts|html|scss
+│   │       │   ├── swapper.service.ts          # slots, checks, fire
+│   │       │   ├── swap-parts.ts               # pure: parts, matching, applying
+│   │       │   ├── compare.ts, from-proxy.ts, swapper-persistence.ts
+│   │       │   ├── swapper-result.component.ts
+│   │       │   └── *.spec.ts
 │   │       └── request-repeater/
 │   │           ├── request-repeater.component.ts|html|scss
 │   │           ├── request-repeater.service.ts      # state + run logic
@@ -113,13 +121,19 @@ web-debug-toolbox/
     │       │   ├── capture.rs            # body recording and decoding for display
     │       │   ├── browser.rs            # "Open browser" (Chromium flags)
     │       │   └── *_tests.rs
+    │       ├── swapper/
+    │       │   ├── mod.rs                # swapper_send command
+    │       │   ├── models.rs
+    │       │   ├── sender.rs             # validate + send one request
+    │       │   └── sender_tests.rs
     │       └── request_repeater/
     │           ├── mod.rs                # #[tauri::command] fns
     │           ├── models.rs
     │           └── runner.rs             # core logic, no Tauri types
     └── tests/
         ├── request_repeater.rs           # wiremock integration tests
-        └── proxy.rs                      # proxy integration tests (HTTP, HTTPS interception)
+        ├── proxy.rs                      # proxy integration tests (HTTP, HTTPS interception)
+        └── swapper.rs                    # swapper_send integration tests (wiremock)
 ```
 
 ---
@@ -239,7 +253,7 @@ export const TOOLS: ToolDefinition[] = [
   // @tool-registry-end  (scaffold script inserts above this line)
 ];
 ```
-The sidebar and the routes are both built from `TOOLS`, in that order: the **Proxy** is first, so `/` opens it.
+The sidebar and the routes are both built from `TOOLS`, in that order (Proxy, Request Repeater, Swapper): the **Proxy** is first, so `/` opens it.
 
 ### 6.2 Backend contract
 - Each tool that needs native access lives in `src-tauri/src/tools/<snake_name>/`.
@@ -545,7 +559,7 @@ pub enum ProxyEvent {
 - Controls: **Port** (`p-inputnumber`, 1–65535, no grouping), **Accept invalid upstream certificates** (checkbox), both disabled while running; a state tag ("Stopped" / "Listening on 127.0.0.1:<port>"); **Start** / **Stop**; **Open browser** while running. Errors (port in use, loop, no browser…) show in a closable message. A hint explains the manual setup with `http://wdt.proxy/ca.crt` and the CA file path (with a copy button).
 - **Scope row** under the controls: "Scope", one removable chip per pattern (or "All hosts. Right-click a request to limit recording to its host." when empty), an input "Add host, e.g. *.example.com" (Enter or the + button adds it; invalid input shows an error and stays in the field) and **Clear scope** when not empty.
   - Patterns are host names, IPs (`[::1]` for IPv6) or globs where `*` matches any characters, dots included (`*.example.com` matches `a.example.com` and `a.b.example.com` but not `example.com`). Input is lower-cased and a scheme, path and port are stripped (`https://Shop.test:8443/cart` → `shop.test`); empty, all-`*`/`.` or other characters are rejected; duplicates are ignored; at most 200 patterns. Frontend (`proxy-scope.ts`) and backend (`scope.rs`) apply the same rules.
-  - **Right-click a history row** for a context menu: **Send to Repeater** (below), "Add <host> to scope", "Add <domain> and subdomains to scope", which adds both `<domain>` and `*.<domain>` (for names with a dot, not IPs; the domain is the parent of the host, or the host itself when it has two labels: `api.example.com` → `example.com` + `*.example.com`), each disabled when already in scope; "Remove <pattern> from scope" for every scope pattern matching the host; and "Copy URL".
+  - **Right-click a history row** for a context menu: **Send to Repeater** (below), **Send to Swapper as A** / **as B** (§9; " (replace)" is appended when that slot is filled), "Add <host> to scope", "Add <domain> and subdomains to scope", which adds both `<domain>` and `*.<domain>` (for names with a dot, not IPs; the domain is the parent of the host, or the host itself when it has two labels: `api.example.com` → `example.com` + `*.example.com`), each disabled when already in scope; "Remove <pattern> from scope" for every scope pattern matching the host; and "Copy URL".
   - With a scope, the table also hides earlier entries whose host is out of scope (they are not deleted; clearing the scope shows them again) and the toolbar says "(N out of scope hidden)".
 - **Send to Repeater** (`send-to-repeater.ts`) loads the request into the Request Repeater's form the same way a cURL import does (URL as the template, method, body, headers as custom headers; options untouched; values kept) and navigates to `/tools/request-repeater`, where an info message (warn when there are warnings, closable) says "Loaded <METHOD> <url> from the Proxy." and lists the warnings. Conversion rules:
   - Methods the repeater does not have (e.g. TRACE, CONNECT) become POST with a body, GET without, with a warning.
@@ -574,7 +588,56 @@ Pausing and editing requests (intercept), match-and-replace, WebSockets, HTTP/2 
 
 ---
 
-## 9. Testing Requirements (Definition of Done)
+## 9. Tool #3 — Swapper
+
+### 9.1 Purpose
+Repeat a request with some of its values taken from another request, typically to test access control: take Alice's request, put Bob's session cookie (or CSRF token, user id…) into it, fire it, and compare the response with Alice's unchanged one.
+
+### 9.2 Slots
+- Two slots, **A** and **B**, both required. They are filled from the Proxy: right-click a history row → **Send to Swapper as A** / **as B**. The Proxy stays open (so the other slot can be filled) and shows "Sent <METHOD> <path> to the Swapper as A. Now right-click another request → Send to Swapper as B." (or "Both slots are filled.") with an **Open Swapper** button.
+- A captured request becomes a slot as is: method, URL, headers, and the body text. A binary or undecodable body is not kept and the slot says why; a body cut to 1 MiB is kept and noted. When the body was decoded from a Content-Encoding, that header is dropped.
+- Each slot card shows `METHOD URL`, "N headers · N cookies · body N B", a **Repeat this one** radio (the **base**; A by default, highlighted) and a clear button. The other slot gives the values.
+- Slots, base, checked rows and options are saved in `localStorage` (key `wdt.swapper`; dropped silently if too large). Changing a slot or the base clears the checked rows and the last results.
+
+### 9.3 Swappable values (`swap-parts.ts`)
+Each request is split into parts, matched between base and other by kind + name + occurrence (the 2nd `tag` query parameter matches the 2nd `tag`):
+- **Path segments**: by position (`segment 1`, `segment 2`…; empty segments skipped). Only positions present in both requests are offered.
+- **Query parameters**: raw (still percent-encoded) `name=value` pairs; a pair without `=` stays without one.
+- **Cookies**: from the `Cookie` header(s), split on `;`.
+- **Headers**: matched case-insensitively; not offered: `Cookie` (see cookies), `Host`, `Content-Length`, `Accept-Encoding` and connection-level headers (`Connection`, `Keep-Alive`, `Proxy-Connection`, `Proxy-Authorization`, `TE`, `Trailer`, `Transfer-Encoding`, `Upgrade`).
+- **Body fields**: form-encoded bodies (by Content-Type) as raw pairs; JSON object bodies by top-level key (the value shown is its JSON text). Other bodies have no fields.
+
+Each row has a state: **differs** (both have it, different values), **same** (identical), **add** (only in the other request: checking it adds it) and **remove** (only in the base: checking it removes it).
+
+### 9.4 Applying (`applySwaps`)
+The fired request is the base with the checked rows applied: differs/same take the other's value, add appends the other's part after the existing ones of that kind, remove drops the base's. The method is the base's. Everything of a kind with nothing checked is left byte for byte as it was (the URL is only rebuilt when a path or query row is checked; the hash is kept). Cookies are rebuilt into one `Cookie` header where the first one was (appended when the base had none; removed when no cookie is left). A JSON body is re-serialized compactly when a body row is checked; a form value goes into JSON as its decoded string, and a JSON value into a form as its string (strings) or JSON text, percent-encoded.
+
+### 9.5 UI
+- Slot cards side by side (stacked below 900px).
+- When both slots are filled: "Values from **B** to put into **A**", "N selected", **Hide identical (N)** (on by default; checked identical rows stay visible), **Select all differing**, **Clear**. A table grouped by kind (Path segments, Query parameters, Cookies, Headers, Body fields) with a checkbox, name, base value, other value (— when missing) and a state tag whose tooltip says what checking does. Clicking a row toggles it.
+- **Follow redirects** (off) and **Accept invalid certificates** (off), and **Fire**. A collapsed **Request to fire** panel shows the swapped request as HTTP text.
+- **Fire** sends the swapped request and the unchanged base in parallel (`swapper_send` twice) and shows a verdict, then both responses side by side ("A unchanged (base)" / "A with B's values"): status tag, time, size, errors, and **Body** (the Proxy's body viewer) / **Headers** tabs (with the final URL). Verdicts: either failed (error); "Status differs: X (base) vs Y (swapped)." (warn); same status and identical bodies, "the swap made no visible difference" (info); same status, different bodies with both sizes (success).
+
+### 9.6 Backend (`tools/swapper`)
+```rust
+#[tauri::command] async fn swapper_send(request: SwapperRequest, settings) -> Result<SwapperResult, AppError>
+
+#[serde(rename_all = "camelCase")]
+pub struct SwapperRequest { pub method: String, pub url: String, pub headers: Vec<HeaderPair>, pub body: Option<String>,
+    #[serde(default)] pub follow_redirects: bool, #[serde(default)] pub accept_invalid_certs: bool }
+pub struct SwapperResult { pub response: Option<CapturedResponse>, pub final_url: Option<String>,
+    pub error: Option<String>, pub sent_headers: Vec<HeaderPair>, pub duration_ms: u64 }
+```
+- Validation: any valid method token; absolute http(s) URL; valid header names and values; body ≤ 4 MiB.
+- Dropped before sending: connection-level headers, `Content-Length`, `Accept-Encoding` (so the client decompresses for display), and `Host` when it equals the URL's host (a different `Host` is sent). The default User-Agent is added only when none is given. Headers keep their order and duplicates.
+- Client: `client_builder` (app-wide proxy applies), 30 s timeout, redirects per option; network errors come back in `error`, not as `Err`. The response body is recorded and decoded like the Proxy's (`capture.rs`: 4 MiB recorded, 1 MiB text).
+
+### 9.7 Not in v1
+More than two slots, editing a slot's request by hand, importing a slot from cURL or raw HTTP, nested JSON fields, multipart bodies, a diff view of the two bodies, fire history.
+
+---
+
+## 10. Testing Requirements (Definition of Done)
 `cargo test` and `pnpm test` MUST both pass.
 
 **Rust unit tests** (`runner.rs`, `settings.rs`, `http.rs`):
@@ -600,13 +663,13 @@ Pausing and editing requests (intercept), match-and-replace, WebSockets, HTTP/2 
 - the repeater service places out-of-order `Finished` events by index
 - the sidebar filter
 - the settings page save flow (with a mocked `TauriService`)
-- proxy history (events, restarts, the 5,000 limit, filter), saved proxy config, scope normalization and matching, the proxy service (start/stop/attach/errors/scope), the row context menu, and converting a captured request for the repeater
+- proxy history (events, restarts, the 5,000 limit, filter), saved proxy config, scope normalization and matching, the proxy service (start/stop/attach/errors/scope), the row context menu, converting a captured request for the repeater, and the Swapper (parts extraction, matching, applying swaps, comparison, persistence, service)
 
-**Proxy tests** (`tools/proxy/*_tests.rs`, `tests/proxy.rs`): body decoding (gzip/br/deflate, cut streams, binary detection, limits), CA creation/reload/permissions and host certificates, hop-by-hop filtering, the loop check, browser lookup and flags, scope normalization and glob matching; integration through real sockets: HTTP exchange, request bodies, compressed responses, unreachable upstream, the CA download page, HTTPS interception verified by a client that trusts only the proxy CA, invalid upstream certificates, scope (out-of-scope requests forwarded but not recorded, live scope changes), and stopping. An ignored test runs real headless Chrome through the proxy (`cargo test --test proxy real_chrome -- --ignored`).
+**Proxy tests** (`tools/proxy/*_tests.rs`, `tests/proxy.rs`): body decoding (gzip/br/deflate, cut streams, binary detection, limits), CA creation/reload/permissions and host certificates, hop-by-hop filtering, the loop check, browser lookup and flags, scope normalization and glob matching; integration through real sockets: HTTP exchange, request bodies, compressed responses, unreachable upstream, the CA download page, HTTPS interception verified by a client that trusts only the proxy CA, invalid upstream certificates, scope (out-of-scope requests forwarded but not recorded, live scope changes), and stopping. **Swapper tests** (`tools/swapper/sender_tests.rs`, `tests/swapper.rs`): validation and header dropping; the exact request reaching a wiremock server, decoded compressed responses, redirects per option, network errors reported. An ignored test runs real headless Chrome through the proxy (`cargo test --test proxy real_chrome -- --ignored`).
 
 ---
 
-## 10. Non-functional
+## 11. Non-functional
 - The UI MUST stay responsive with 1,000 results. Enable the table's virtual scroll when there are more than 200 rows.
 - No `unwrap()`/`expect()` on user input or I/O paths in Rust.
 - Tauri capabilities stay minimal: `core:default` plus nothing else for v1. All HTTP goes through Rust.
@@ -615,7 +678,7 @@ Pausing and editing requests (intercept), match-and-replace, WebSockets, HTTP/2 
 
 ---
 
-## 11. Roadmap (not v1)
+## 12. Roadmap (not v1)
 HTTP methods other than GET, POST, PUT, PATCH, DELETE, HEAD and OPTIONS; multipart and file bodies; a placeholder in headers; multiple named placeholders; loading values from a file; export to CSV/JSON and copy as cURL; run history; SOCKS and authenticated proxies; a cookie jar option; keyboard shortcuts; Windows/macOS builds and Linux packages (.deb/AppImage).
 
 Candidate future tools: JWT decoder, Base64/URL encoder and decoder, hash generator, response diff, header inspector, cURL ↔ request converter, regex tester, local port scanner.

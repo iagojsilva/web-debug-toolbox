@@ -35,7 +35,7 @@ pub struct ProxyStatus {
     pub ca_cert_path: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct HeaderPair {
     pub name: String,
     pub value: String,

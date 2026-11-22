@@ -115,6 +115,15 @@
     }
   </section>
 
+  @if (swapperNotice(); as notice) {
+    <p-message severity="info" [closable]="true" (onClose)="swapperNotice.set(null)" data-testid="swapper-notice">
+      <span class="notice-row">
+        {{ notice }}
+        <p-button label="Open Swapper" icon="pi pi-sync" size="small" [text]="true" (onClick)="openSwapper()" />
+      </span>
+    </p-message>
+  }
+
   <section class="history">
     <div class="history-toolbar">
       <p-iconfield class="filter">

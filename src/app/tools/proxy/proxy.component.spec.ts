@@ -5,6 +5,8 @@ import { TauriService } from '../../core/tauri.service';
 import { memoryStorage } from '../request-repeater/repeater-persistence.spec';
 import { REPEATER_STORAGE } from '../request-repeater/repeater-persistence';
 import { RequestRepeaterService } from '../request-repeater/request-repeater.service';
+import { SWAPPER_STORAGE } from '../swapper/swapper-persistence';
+import { SwapperService } from '../swapper/swapper.service';
 import { PROXY_STORAGE } from './proxy-config';
 import { newEntry } from './proxy-history';
 import { req } from './proxy-history.spec';
@@ -26,6 +28,7 @@ describe('ProxyComponent context menu', () => {
         { provide: TauriService, useValue: { invoke, createChannel: () => ({}) } },
         { provide: PROXY_STORAGE, useFactory: () => memoryStorage() },
         { provide: REPEATER_STORAGE, useFactory: () => memoryStorage() },
+        { provide: SWAPPER_STORAGE, useFactory: () => memoryStorage() },
         provideRouter([]),
       ],
     });
@@ -38,8 +41,12 @@ describe('ProxyComponent context menu', () => {
 
   it('offers the host, its subdomains and copying the URL', () => {
     const entry = newEntry(1, req(1, 'https://api.example.com:8443/x'));
-    const items = component.contextItems(entry).slice(2); // after "Send to Repeater"
-    expect(labels(component.contextItems(entry))[0]).toBe('Send to Repeater');
+    const items = component.contextItems(entry).slice(4); // after the "Send to…" items
+    expect(labels(component.contextItems(entry)).slice(0, 3)).toEqual([
+      'Send to Repeater',
+      'Send to Swapper as A',
+      'Send to Swapper as B',
+    ]);
     expect(labels(items)).toEqual([
       'Add api.example.com to scope',
       'Add example.com and subdomains to scope',
@@ -79,6 +86,24 @@ describe('ProxyComponent context menu', () => {
     expect(repeater.headers().map((h) => h.name)).toEqual(['Accept']);
     expect(repeater.importNotice()?.text).toBe('Loaded DELETE https://api.example.com/v1/me from the Proxy.');
     expect(router.navigate).toHaveBeenCalledWith(['/tools/request-repeater']);
+  });
+
+  it('sends requests to the Swapper slots and stays on the Proxy', () => {
+    const router = TestBed.inject(Router);
+    spyOn(router, 'navigate').and.resolveTo(true);
+    const swapper = TestBed.inject(SwapperService);
+    const a = newEntry(1, req(1, 'https://api.example.com/me'));
+    item(component.contextItems(a), 'Send to Swapper as A').command!({});
+    expect(swapper.slots().A?.url).toBe('https://api.example.com/me');
+    expect(component.swapperNotice()).toContain('Send to Swapper as B');
+    expect(router.navigate).not.toHaveBeenCalled();
+
+    // A filled slot is labelled as being replaced.
+    expect(labels(component.contextItems(a))).toContain('Send to Swapper as A (replace)');
+    item(component.contextItems(a), 'Send to Swapper as B').command!({});
+    expect(component.swapperNotice()).toContain('Both slots are filled');
+    component.openSwapper();
+    expect(router.navigate).toHaveBeenCalledWith(['/tools/swapper']);
   });
 
   it('does not overwrite the repeater while it runs', () => {

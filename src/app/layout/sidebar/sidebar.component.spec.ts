@@ -63,7 +63,7 @@ describe('SidebarComponent', () => {
     expect(fixture.debugElement.queryAll(By.css('[data-testid="tool-link"]')).length).toBe(0);
     expect(fixture.nativeElement.textContent).toContain('No tools match');
 
-    fixture.componentInstance.query.set('repeat');
+    fixture.componentInstance.query.set('fuzz');
     fixture.detectChanges();
     expect(fixture.debugElement.queryAll(By.css('[data-testid="tool-link"]')).length).toBe(1);
   });

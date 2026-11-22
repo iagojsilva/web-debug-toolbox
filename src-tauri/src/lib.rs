@@ -45,6 +45,7 @@ pub fn run() {
             tools::proxy::proxy_attach,
             tools::proxy::proxy_set_scope,
             tools::proxy::proxy_open_browser,
+            tools::swapper::swapper_send,
             // @commands-end
         ])
         .run(tauri::generate_context!());

@@ -19,5 +19,13 @@ export const TOOLS: ToolDefinition[] = [
       import('../tools/request-repeater/request-repeater.component')
         .then(m => m.RequestRepeaterComponent),
   },
+  {
+    id: 'swapper',
+    name: 'Swapper',
+    description: 'Repeat a request with some of its values (cookies, headers, parameters…) taken from another request',
+    icon: 'pi pi-sync',
+    keywords: ['swap', 'idor', 'authorization', 'session', 'cookie', 'compare', 'access control'],
+    loadComponent: () => import('../tools/swapper/swapper.component').then((m) => m.SwapperComponent),
+  },
   // @tool-registry-end  (scaffold script inserts above this line)
 ];
