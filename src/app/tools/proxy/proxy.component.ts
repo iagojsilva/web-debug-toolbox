@@ -1,6 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import { MenuItem } from 'primeng/api';
+import { MenuItem, ScrollerOptions } from 'primeng/api';
 import { FormsModule } from '@angular/forms';
 import { ButtonModule } from 'primeng/button';
 import { CheckboxModule } from 'primeng/checkbox';
@@ -27,8 +27,6 @@ import { SwapperService } from '../swapper/swapper.service';
 import { PROXY_MAGIC_HOST, ProxyEntry } from './proxy.models';
 import { ProxyService } from './proxy.service';
 import { ProxyDetailComponent } from './proxy-detail/proxy-detail.component';
-
-const VIRTUAL_SCROLL_THRESHOLD = 200;
 
 @Component({
   selector: 'app-proxy',
@@ -66,7 +64,11 @@ export class ProxyComponent {
   readonly caUrl = `http://${PROXY_MAGIC_HOST}/ca.crt`;
 
   readonly virtualScrollItemSize = 37;
-  readonly useVirtualScroll = computed(() => this.svc.visibleEntries().length > VIRTUAL_SCROLL_THRESHOLD);
+  /**
+   * PrimeNG's table turns `autoSize` on, which re-measures the scroller whenever the row count
+   * changes and in doing so snaps it back to the top: every new request lost the scroll position.
+   */
+  readonly virtualScrollOptions: ScrollerOptions = { autoSize: false };
   readonly countLabel = computed(() => {
     const shown = this.svc.visibleEntries().length;
     const total = this.svc.entries().length;

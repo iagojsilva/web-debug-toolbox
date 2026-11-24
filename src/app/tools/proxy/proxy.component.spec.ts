@@ -127,3 +127,57 @@ describe('ProxyComponent context menu', () => {
     expect(component.scopeInput()).toBe('bad host');
   });
 });
+
+describe('ProxyComponent history table', () => {
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      imports: [ProxyComponent],
+      providers: [
+        {
+          provide: TauriService,
+          useValue: {
+            invoke: () => Promise.resolve({ running: false, port: null, caCertPath: null }),
+            createChannel: () => ({}),
+          },
+        },
+        { provide: PROXY_STORAGE, useFactory: () => memoryStorage() },
+        { provide: REPEATER_STORAGE, useFactory: () => memoryStorage() },
+        { provide: SWAPPER_STORAGE, useFactory: () => memoryStorage() },
+        provideRouter([]),
+      ],
+    });
+  });
+
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  it('keeps the scroll position when new requests arrive', async () => {
+    const fixture = TestBed.createComponent(ProxyComponent);
+    const host = fixture.nativeElement as HTMLElement;
+    host.style.cssText = 'display:block;height:700px;width:1200px';
+    document.body.appendChild(host);
+    const svc = fixture.componentInstance.svc;
+    const add = (id: number) => svc.onEvent({ type: 'request', request: req(id) });
+    try {
+      for (let i = 1; i <= 300; i++) add(i);
+      fixture.detectChanges();
+      await wait(50);
+      fixture.detectChanges();
+      const scroller = host.querySelector<HTMLElement>('.p-virtualscroller')!;
+      expect(scroller).withContext('virtual scroller').not.toBeNull();
+      scroller.scrollTop = 2000;
+      scroller.dispatchEvent(new Event('scroll'));
+      await wait(50);
+      expect(scroller.scrollTop).toBe(2000);
+
+      add(301);
+      add(302);
+      fixture.detectChanges();
+      await wait(50);
+      fixture.detectChanges();
+      expect(scroller.scrollTop).toBe(2000);
+    } finally {
+      fixture.destroy();
+      host.remove();
+    }
+  });
+});
