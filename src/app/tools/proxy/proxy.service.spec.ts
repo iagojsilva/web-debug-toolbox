@@ -149,6 +149,10 @@ describe('ProxyService', () => {
     await svc.start();
     onMessage!({ type: 'request', request: req(1, 'https://a.test/x') });
     onMessage!({ type: 'request', request: req(2, 'https://b.test/y', 'POST') });
+    expect(svc.visibleEntries().map((e) => e.id)).toEqual([2, 1]); // newest first
+    svc.newestFirst.set(false);
+    expect(svc.visibleEntries().map((e) => e.id)).toEqual([1, 2]);
+    expect(svc.entries().map((e) => e.id)).toEqual([1, 2]); // storage order is unchanged
     svc.filter.set('post');
     expect(svc.visibleEntries().map((e) => e.id)).toEqual([2]);
 

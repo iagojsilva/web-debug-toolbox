@@ -5,6 +5,7 @@ import {
   emptyHistory,
   entryStatusLabel,
   failPending,
+  formatClock,
   headerValue,
   indexOfKey,
   matchesFilter,
@@ -39,6 +40,12 @@ const request = (id: number, url?: string, method?: string): ProxyEvent => ({
 });
 
 describe('proxy history', () => {
+  it('formats request times as hh:mm:ss in Brazil time', () => {
+    expect(formatClock(Date.UTC(2026, 10, 24, 15, 4, 5))).toBe('12:04:05');
+    expect(formatClock(Date.UTC(2026, 10, 24, 2, 0, 9))).toBe('23:00:09'); // previous day there
+    expect(formatClock(Date.UTC(2026, 0, 1, 3, 30, 0))).toBe('00:30:00'); // midnight is 00, not 24
+  });
+
   it('fails pending entries when the proxy stops, keeping finished ones', () => {
     let h = applyEvent(emptyHistory(), request(1));
     h = applyEvent(h, request(2));

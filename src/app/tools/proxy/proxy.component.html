@@ -177,33 +177,43 @@
             >
               <ng-template #header>
                 <tr>
-                  <th class="col-index">#</th>
+                  <th
+                    class="col-index sort-toggle"
+                    role="button"
+                    tabindex="0"
+                    [attr.aria-label]="svc.newestFirst() ? 'Newest first; show oldest first' : 'Oldest first; show newest first'"
+                    [pTooltip]="svc.newestFirst() ? 'Newest first (click for oldest first)' : 'Oldest first (click for newest first)'"
+                    [showDelay]="400"
+                    (click)="toggleOrder()"
+                    (keydown.enter)="toggleOrder()"
+                    data-testid="sort-toggle"
+                  >
+                    # <i class="pi" [class.pi-sort-numeric-down-alt]="svc.newestFirst()" [class.pi-sort-numeric-down]="!svc.newestFirst()"></i>
+                  </th>
+                  <th class="col-clock">Time</th>
                   <th class="col-method">Method</th>
                   <th class="col-host">Host</th>
                   <th class="col-path">Path</th>
                   <th class="col-status">Status</th>
-                  <th class="col-type">Type</th>
-                  <th class="col-size">Size</th>
-                  <th class="col-time">Time</th>
+                  <th class="col-duration">Duration</th>
                 </tr>
               </ng-template>
               <ng-template #body let-e>
                 <tr [pSelectableRow]="e" [pContextMenuRow]="e" [class.failed]="e.state === 'failed'">
                   <td class="col-index">{{ e.key }}</td>
+                  <td class="col-clock mono">{{ clock(e) }}</td>
                   <td class="col-method mono">{{ e.request.method }}</td>
                   <td class="col-host"><span class="ellipsis">{{ e.host }}</span></td>
                   <td class="col-path">
                     <span class="mono ellipsis" [pTooltip]="e.error ?? e.request.url" tooltipPosition="top" [showDelay]="500">{{ e.path }}</span>
                   </td>
                   <td class="col-status"><p-tag [value]="statusLabel(e)" [severity]="statusSeverity(e)" /></td>
-                  <td class="col-type"><span class="ellipsis">{{ type(e) }}</span></td>
-                  <td class="col-size">{{ e.response ? formatSize(e.response.body.sizeBytes) : '' }}</td>
-                  <td class="col-time">{{ e.durationMs === null ? '' : e.durationMs + ' ms' }}</td>
+                  <td class="col-duration">{{ e.durationMs === null ? '' : e.durationMs + ' ms' }}</td>
                 </tr>
               </ng-template>
               <ng-template #emptymessage>
                 <tr>
-                  <td colspan="8" class="empty">
+                  <td colspan="7" class="empty">
                     @if (svc.entries().length > 0) {
                       No requests match this filter
                     } @else if (svc.running()) {

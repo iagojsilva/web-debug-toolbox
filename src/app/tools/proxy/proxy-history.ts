@@ -111,6 +111,22 @@ export function headerValue(headers: readonly HeaderPair[] | undefined, name: st
   return headers?.find((h) => h.name.toLowerCase() === n)?.value ?? null;
 }
 
+/** Time zone of the history's clock column (Brasília time). */
+export const CLOCK_TIME_ZONE = 'America/Sao_Paulo';
+
+const clockFormat = new Intl.DateTimeFormat('en-GB', {
+  timeZone: CLOCK_TIME_ZONE,
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+});
+
+/** `hh:mm:ss` (24 h) in Brazil time of a unix-ms timestamp. */
+export function formatClock(unixMs: number): string {
+  return clockFormat.format(unixMs);
+}
+
 /** Tag text: status code, "…" while pending, "ERR" when failed without a response. */
 export function entryStatusLabel(e: ProxyEntry): string {
   if (e.response) return String(e.response.status);

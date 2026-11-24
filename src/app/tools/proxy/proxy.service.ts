@@ -29,6 +29,8 @@ export class ProxyService {
   readonly history = signal<History>(emptyHistory());
   readonly filter = signal('');
   readonly selectedKey = signal<number | null>(null);
+  /** History order: most recent request at the top (default) or at the bottom. */
+  readonly newestFirst = signal(true);
 
   readonly running = computed(() => this.status().running);
   readonly portError = computed(() =>
@@ -41,8 +43,8 @@ export class ProxyService {
     const f = this.filter();
     const scope = this.scope();
     const all = this.entries();
-    if (f.trim() === '' && scope.length === 0) return all;
-    return all.filter((e) => inScope(scope, e.hostname) && matchesFilter(e, f));
+    const shown = f.trim() === '' && scope.length === 0 ? all : all.filter((e) => inScope(scope, e.hostname) && matchesFilter(e, f));
+    return this.newestFirst() ? shown.slice().reverse() : shown;
   });
   /** Entries hidden only because they are out of scope (recorded before the scope changed). */
   readonly outOfScopeCount = computed(() => {

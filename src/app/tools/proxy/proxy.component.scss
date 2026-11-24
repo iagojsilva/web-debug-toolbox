@@ -127,7 +127,22 @@
 }
 
 .col-index {
-  width: 3.25rem;
+  width: 4rem;
+}
+
+.sort-toggle {
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+
+  i {
+    font-size: 0.8rem;
+    color: var(--p-text-muted-color);
+  }
+}
+
+.col-clock {
+  width: 5.5rem;
 }
 
 .col-method {
@@ -142,13 +157,8 @@
   width: 4.5rem;
 }
 
-.col-type {
-  width: 7.5rem;
-}
-
-.col-size,
-.col-time {
-  width: 4.75rem;
+.col-duration {
+  width: 5.5rem;
   white-space: nowrap;
 }
 
@@ -190,7 +200,7 @@
 
   .history-table table {
     table-layout: fixed;
-    min-width: 58rem; // Path gets what is left; narrower panes scroll sideways
+    min-width: 52rem; // Path gets what is left; narrower panes scroll sideways
   }
 
   .history-table td {

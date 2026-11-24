@@ -150,34 +150,90 @@ describe('ProxyComponent history table', () => {
 
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-  it('keeps the scroll position when new requests arrive', async () => {
+  async function renderHistory(count: number) {
     const fixture = TestBed.createComponent(ProxyComponent);
     const host = fixture.nativeElement as HTMLElement;
     host.style.cssText = 'display:block;height:700px;width:1200px';
     document.body.appendChild(host);
     const svc = fixture.componentInstance.svc;
     const add = (id: number) => svc.onEvent({ type: 'request', request: req(id) });
-    try {
-      for (let i = 1; i <= 300; i++) add(i);
+    const render = async () => {
       fixture.detectChanges();
       await wait(50);
       fixture.detectChanges();
-      const scroller = host.querySelector<HTMLElement>('.p-virtualscroller')!;
-      expect(scroller).withContext('virtual scroller').not.toBeNull();
-      scroller.scrollTop = 2000;
+    };
+    for (let i = 1; i <= count; i++) add(i);
+    await render();
+    const scroller = host.querySelector<HTMLElement>('.p-virtualscroller')!;
+    const scrollTo = async (top: number) => {
+      scroller.scrollTop = top;
       scroller.dispatchEvent(new Event('scroll'));
-      await wait(50);
-      expect(scroller.scrollTop).toBe(2000);
-
-      add(301);
-      add(302);
-      fixture.detectChanges();
-      await wait(50);
-      fixture.detectChanges();
-      expect(scroller.scrollTop).toBe(2000);
-    } finally {
+      await render();
+    };
+    const keys = () => [...host.querySelectorAll('tbody tr')].map((r) => r.querySelector('td')!.textContent!.trim());
+    const cleanup = () => {
       fixture.destroy();
       host.remove();
+    };
+    return { fixture, svc, add, render, scroller, scrollTo, keys, cleanup };
+  }
+
+  it('shows the newest request first, with its time', async () => {
+    const t = await renderHistory(3);
+    try {
+      expect(t.keys()).toEqual(['3', '2', '1']);
+      expect(t.fixture.nativeElement.querySelector('tbody td.col-clock').textContent.trim()).toMatch(/^\d\d:\d\d:\d\d$/);
+      const headers = [...t.fixture.nativeElement.querySelectorAll('thead th')].map((th: Element) => th.textContent!.trim());
+      expect(headers).toEqual(['#', 'Time', 'Method', 'Host', 'Path', 'Status', 'Duration']);
+
+      t.fixture.nativeElement.querySelector('[data-testid=sort-toggle]').click();
+      await t.render();
+      expect(t.keys()).toEqual(['1', '2', '3']);
+    } finally {
+      t.cleanup();
+    }
+  });
+
+  it('keeps the rows in view when new requests arrive above them', async () => {
+    const t = await renderHistory(300);
+    try {
+      expect(t.scroller).withContext('virtual scroller').not.toBeNull();
+      await t.scrollTo(2000);
+      expect(t.scroller.scrollTop).toBe(2000);
+
+      t.add(301);
+      t.add(302);
+      await t.render();
+      expect(t.scroller.scrollTop).toBe(2000 + 2 * t.fixture.componentInstance.virtualScrollItemSize);
+    } finally {
+      t.cleanup();
+    }
+  });
+
+  it('follows new requests when scrolled to the top', async () => {
+    const t = await renderHistory(300);
+    try {
+      t.add(301);
+      await t.render();
+      expect(t.scroller.scrollTop).toBe(0);
+      expect(t.keys()[0]).toBe('301');
+    } finally {
+      t.cleanup();
+    }
+  });
+
+  it('keeps the scroll position oldest first, where requests arrive at the bottom', async () => {
+    const t = await renderHistory(300);
+    try {
+      t.svc.newestFirst.set(false);
+      await t.render();
+      await t.scrollTo(2000);
+      t.add(301);
+      t.add(302);
+      await t.render();
+      expect(t.scroller.scrollTop).toBe(2000);
+    } finally {
+      t.cleanup();
     }
   });
 });

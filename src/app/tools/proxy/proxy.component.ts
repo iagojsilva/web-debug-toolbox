@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, ElementRef, Injector, afterNextRender, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { Router } from '@angular/router';
 import { MenuItem, ScrollerOptions } from 'primeng/api';
 import { FormsModule } from '@angular/forms';
@@ -12,13 +12,13 @@ import { InputNumberModule } from 'primeng/inputnumber';
 import { InputTextModule } from 'primeng/inputtext';
 import { MessageModule } from 'primeng/message';
 import { SplitterModule } from 'primeng/splitter';
-import { TableModule } from 'primeng/table';
+import { Table, TableModule } from 'primeng/table';
 import { TagModule } from 'primeng/tag';
 import { TooltipModule } from 'primeng/tooltip';
 import { TOOLS } from '../../core/tool-registry';
-import { TagSeverity, formatSize, mediaType } from '../request-repeater/format';
+import { TagSeverity } from '../request-repeater/format';
 import { RequestRepeaterService } from '../request-repeater/request-repeater.service';
-import { entryStatusLabel, headerValue } from './proxy-history';
+import { entryStatusLabel, formatClock } from './proxy-history';
 import { hostMatches, subdomainPattern } from './proxy-scope';
 import { toRepeaterImport } from './send-to-repeater';
 import { fromCapturedRequest } from '../swapper/from-proxy';
@@ -27,6 +27,15 @@ import { SwapperService } from '../swapper/swapper.service';
 import { PROXY_MAGIC_HOST, ProxyEntry } from './proxy.models';
 import { ProxyService } from './proxy.service';
 import { ProxyDetailComponent } from './proxy-detail/proxy-detail.component';
+
+/**
+ * Lets PrimeNG's virtual scroller pick up a programmatic scroll at once: the browser only sends
+ * the scroll event with the next frame (never, while the window is hidden), and until then it
+ * keeps rendering the rows of the old position.
+ */
+function syncScroller(scroller: HTMLElement): void {
+  scroller.dispatchEvent(new Event('scroll'));
+}
 
 @Component({
   selector: 'app-proxy',
@@ -87,7 +96,62 @@ export class ProxyComponent {
 
   readonly trackEntry = (_: number, e: ProxyEntry): number => e.key;
   readonly statusLabel = entryStatusLabel;
-  readonly formatSize = formatSize;
+
+  private readonly host: HTMLElement = inject(ElementRef).nativeElement;
+  private readonly injector = inject(Injector);
+  private readonly table = viewChild(Table);
+  /** First row shown and the order, as of the last render (see `keepViewOnInsert`). */
+  private lastTop: { key: number | null; newestFirst: boolean } = { key: null, newestFirst: true };
+
+  constructor() {
+    effect(() => this.keepViewOnInsert(this.svc.visibleEntries(), this.svc.newestFirst()));
+  }
+
+  /**
+   * Newest first, new requests are inserted above the rows being looked at. Unless the list is
+   * scrolled to the top (following the live traffic), scroll down by as many rows so the view
+   * stays put.
+   */
+  private keepViewOnInsert(rows: readonly ProxyEntry[], newestFirst: boolean): void {
+    const prev = this.lastTop;
+    this.lastTop = { key: rows[0]?.key ?? null, newestFirst };
+    if (!newestFirst || !prev.newestFirst || prev.key === null) return;
+    let inserted = 0;
+    while (inserted < rows.length && rows[inserted].key > prev.key) inserted++;
+    const scroller = this.scroller();
+    if (inserted === 0 || !scroller || scroller.scrollTop === 0) return;
+    const target = scroller.scrollTop + inserted * this.virtualScrollItemSize;
+    const apply = () => {
+      if (scroller.scrollTop === target) return;
+      scroller.scrollTop = target;
+      syncScroller(scroller);
+    };
+    afterNextRender(apply, { injector: this.injector });
+    // The scroller grows its spacer a tick later; near the bottom the first attempt is clamped.
+    setTimeout(apply, 5);
+  }
+
+  private scroller(): HTMLElement | null {
+    return this.host.querySelector<HTMLElement>('.history-table .p-virtualscroller');
+  }
+
+  /** Flips newest/oldest first and goes back to the top. */
+  toggleOrder(): void {
+    this.svc.newestFirst.update((v) => !v);
+    // Through the table, so its virtual scroller also renders the first rows again.
+    afterNextRender(
+      () => {
+        this.table()?.scrollToVirtualIndex(0);
+        const scroller = this.scroller();
+        if (scroller) syncScroller(scroller);
+      },
+      { injector: this.injector },
+    );
+  }
+
+  clock(e: ProxyEntry): string {
+    return formatClock(e.request.startedAt);
+  }
 
   statusSeverity(e: ProxyEntry): TagSeverity {
     const s = e.response?.status;
@@ -97,10 +161,6 @@ export class ProxyComponent {
     if (s >= 300) return 'info';
     if (s >= 200) return 'success';
     return 'secondary';
-  }
-
-  type(e: ProxyEntry): string {
-    return mediaType(headerValue(e.response?.headers, 'content-type'));
   }
 
   onSelectionChange(entry: ProxyEntry | ProxyEntry[] | null | undefined): void {
