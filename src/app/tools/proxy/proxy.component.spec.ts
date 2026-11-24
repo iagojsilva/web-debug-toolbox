@@ -236,4 +236,27 @@ describe('ProxyComponent history table', () => {
       t.cleanup();
     }
   });
+
+  it('puts the Clear button right above the Duration column', async () => {
+    const t = await renderHistory(5);
+    try {
+      const host = t.fixture.nativeElement as HTMLElement;
+      const right = (sel: string) => Math.round(host.querySelector(sel)!.getBoundingClientRect().right);
+      const pane = host.querySelector<HTMLElement>('.table-pane')!;
+      // Scrolled fully right, the Duration column is in view: the edges line up.
+      t.scroller.scrollLeft = 100_000;
+      t.scroller.dispatchEvent(new Event('scroll'));
+      await t.render();
+      expect(Math.abs(right('[data-testid=proxy-clear] button') - right('th.col-duration'))).toBeLessThanOrEqual(1);
+      // Scrolled left, the column is out of view: the button stays at the pane's edge.
+      t.scroller.scrollLeft = 0;
+      t.scroller.dispatchEvent(new Event('scroll'));
+      await t.render();
+      if (right('th.col-duration') > right('.table-pane')) {
+        expect(right('[data-testid=proxy-clear] button')).toBe(Math.round(pane.getBoundingClientRect().right));
+      }
+    } finally {
+      t.cleanup();
+    }
+  });
 });

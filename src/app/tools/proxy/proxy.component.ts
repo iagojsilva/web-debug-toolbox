@@ -1,4 +1,15 @@
-import { Component, ElementRef, Injector, afterNextRender, computed, effect, inject, signal, viewChild } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  ElementRef,
+  Injector,
+  afterNextRender,
+  computed,
+  effect,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { Router } from '@angular/router';
 import { MenuItem, ScrollerOptions } from 'primeng/api';
 import { FormsModule } from '@angular/forms';
@@ -99,12 +110,44 @@ export class ProxyComponent {
 
   private readonly host: HTMLElement = inject(ElementRef).nativeElement;
   private readonly injector = inject(Injector);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly table = viewChild(Table);
   /** First row shown and the order, as of the last render (see `keepViewOnInsert`). */
   private lastTop: { key: number | null; newestFirst: boolean } = { key: null, newestFirst: true };
 
+  /** Space right of the Clear button, so it sits right above the Duration column (see `alignClear`). */
+  readonly clearOffset = signal(0);
+
   constructor() {
     effect(() => this.keepViewOnInsert(this.svc.visibleEntries(), this.svc.newestFirst()));
+    afterNextRender(() => this.trackClearAlignment());
+  }
+
+  /** Re-aligns the Clear button whenever the table scrolls sideways or the pane is resized. */
+  private trackClearAlignment(): void {
+    const pane = this.host.querySelector<HTMLElement>('.table-pane');
+    if (!pane) return;
+    const align = () => this.alignClear(pane);
+    // Capture: scroll events do not bubble, and this also covers a re-created scroller.
+    pane.addEventListener('scroll', align, { capture: true, passive: true });
+    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(align);
+    resize?.observe(pane);
+    align();
+    this.destroyRef.onDestroy(() => {
+      pane.removeEventListener('scroll', align, { capture: true });
+      resize?.disconnect();
+    });
+  }
+
+  /**
+   * Puts the Clear button's right edge on the Duration column's. When that column is scrolled
+   * out of view (the table is wider than its pane), the button stays at the pane's right edge.
+   */
+  private alignClear(pane: HTMLElement): void {
+    const duration = pane.querySelector<HTMLElement>('th.col-duration');
+    if (!duration) return;
+    const offset = pane.getBoundingClientRect().right - duration.getBoundingClientRect().right;
+    this.clearOffset.set(Math.max(0, Math.round(offset)));
   }
 
   /**

@@ -125,38 +125,38 @@
   }
 
   <section class="history">
-    <div class="history-toolbar">
-      <p-iconfield class="filter">
-        <p-inputicon styleClass="pi pi-search" />
-        <input
-          pInputText
-          type="text"
-          placeholder="Filter by method, URL or status"
-          [ngModel]="svc.filter()"
-          (ngModelChange)="svc.filter.set($event)"
-          data-testid="proxy-filter"
-        />
-      </p-iconfield>
-      <span class="muted">{{ countLabel() }}</span>
-      @if (svc.outOfScopeCount() > 0) {
-        <span class="muted" data-testid="out-of-scope-count">({{ svc.outOfScopeCount() }} out of scope hidden)</span>
-      }
-      <span class="spacer"></span>
-      <p-button
-        label="Clear"
-        icon="pi pi-trash"
-        severity="secondary"
-        [text]="true"
-        [disabled]="svc.entries().length === 0"
-        (onClick)="svc.clear()"
-        data-testid="proxy-clear"
-      />
-    </div>
-
     <div class="split-wrapper">
       <p-splitter [panelSizes]="[60, 40]" [minSizes]="[25, 20]" styleClass="history-splitter">
         <ng-template #panel>
           <div class="table-pane">
+            <div class="history-toolbar">
+              <p-iconfield class="filter">
+                <p-inputicon styleClass="pi pi-search" />
+                <input
+                  pInputText
+                  type="text"
+                  placeholder="Filter by method, URL or status"
+                  [ngModel]="svc.filter()"
+                  (ngModelChange)="svc.filter.set($event)"
+                  data-testid="proxy-filter"
+                />
+              </p-iconfield>
+              <span class="muted">{{ countLabel() }}</span>
+              @if (svc.outOfScopeCount() > 0) {
+                <span class="muted" data-testid="out-of-scope-count">({{ svc.outOfScopeCount() }} out of scope hidden)</span>
+              }
+              <span class="spacer"></span>
+              <p-button
+                label="Clear"
+                icon="pi pi-trash"
+                severity="secondary"
+                [text]="true"
+                [disabled]="svc.entries().length === 0"
+                [style.margin-right.px]="clearOffset()"
+                (onClick)="svc.clear()"
+                data-testid="proxy-clear"
+              />
+            </div>
             <p-table
               [value]="svc.visibleEntries()"
               dataKey="key"
