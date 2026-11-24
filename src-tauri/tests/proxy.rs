@@ -396,6 +396,24 @@ async fn stops_listening_when_cancelled() {
     assert!(refused.is_err());
 }
 
+#[tokio::test]
+async fn stopping_closes_open_https_tunnels() {
+    let upstream_port = https_upstream().await;
+    let mut p = start_proxy(true).await;
+    // One client: the second request would reuse the kept-alive CONNECT tunnel.
+    let client = browser(&p);
+    let url = format!("https://localhost:{upstream_port}/account");
+    assert_eq!(client.get(&url).send().await.unwrap().status(), 200);
+    next_event(&mut p).await;
+    next_event(&mut p).await;
+
+    p.token.cancel();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let second = client.get(&url).send().await;
+    assert!(second.is_err(), "{second:?}");
+    assert!(p.events.try_recv().is_err());
+}
+
 /// Real Chrome through the proxy to a real HTTPS site, trusting the CA only through the launch
 /// flags used by "Open browser". Needs Chrome/Chromium and internet access:
 /// `cargo test --test proxy real_chrome -- --ignored`

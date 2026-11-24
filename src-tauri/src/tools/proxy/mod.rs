@@ -209,6 +209,8 @@ pub async fn proxy_start(
 pub fn proxy_stop(state: State<'_, ProxyState>) -> ProxyStatus {
     if let Some(running) = state.lock().running.take() {
         running.token.cancel();
+        // Nothing reaches the frontend after this, even from exchanges still finishing.
+        *running.channel.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
     state.status()
 }

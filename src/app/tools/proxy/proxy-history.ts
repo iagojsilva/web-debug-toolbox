@@ -70,6 +70,13 @@ export function applyEvent(h: History, event: ProxyEvent): History {
   return { ...h, entries };
 }
 
+/** Marks entries still waiting for a response as failed: the proxy stopped, none will come. */
+export function failPending(h: History, error = 'Proxy stopped before the response arrived'): History {
+  if (!h.entries.some((e) => e.state === 'pending')) return h;
+  const entries = h.entries.map((e) => (e.state === 'pending' ? { ...e, state: 'failed' as const, error } : e));
+  return { ...h, entries, byId: new Map() };
+}
+
 /** Entries are sorted by key, so a binary search finds one. */
 export function indexOfKey(entries: readonly ProxyEntry[], key: number): number {
   let lo = 0;

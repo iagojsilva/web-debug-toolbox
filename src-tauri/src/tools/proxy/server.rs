@@ -48,6 +48,9 @@ pub struct ProxyContext {
     pub port: u16,
     /// Hosts whose requests are recorded (all when empty); read on every request.
     pub scope: SharedScope,
+    /// Cancelled when the proxy stops: ends CONNECT tunnels (which outlive the connection that
+    /// opened them) and silences events from exchanges still finishing.
+    shutdown: CancellationToken,
     next_id: AtomicU64,
 }
 
@@ -65,11 +68,15 @@ impl ProxyContext {
             sink,
             port,
             scope,
+            shutdown: CancellationToken::new(),
             next_id: AtomicU64::new(1),
         }
     }
 
     fn emit(&self, event: ProxyEvent) {
+        if self.shutdown.is_cancelled() {
+            return;
+        }
         (self.sink)(event);
     }
 
@@ -96,11 +103,15 @@ enum Target {
     },
 }
 
-/// Accepts connections until `token` is cancelled; open connections are closed then too.
+/// Accepts connections until `token` is cancelled; open connections and tunnels are closed then
+/// too, and no further events are emitted.
 pub async fn serve(listener: TcpListener, ctx: Arc<ProxyContext>, token: CancellationToken) {
     loop {
         tokio::select! {
-            _ = token.cancelled() => break,
+            _ = token.cancelled() => {
+                ctx.shutdown.cancel();
+                break;
+            }
             accepted = listener.accept() => match accepted {
                 Ok((stream, _)) => {
                     let _ = stream.set_nodelay(true);
@@ -192,10 +203,18 @@ fn connect(req: Request<Incoming>, ctx: Arc<ProxyContext>) -> Response<ProxyBody
     let Some(authority) = req.uri().authority().cloned() else {
         return text_response(StatusCode::BAD_REQUEST, "CONNECT needs host:port");
     };
+    // The tunnel runs in its own task, detached from the connection's: stop it on shutdown.
+    let shutdown = ctx.shutdown.clone();
     tokio::spawn(async move {
-        match hyper::upgrade::on(req).await {
-            Ok(upgraded) => tunnel(TokioIo::new(upgraded), authority, ctx).await,
-            Err(e) => eprintln!("proxy: CONNECT upgrade failed: {e}"),
+        let run = async {
+            match hyper::upgrade::on(req).await {
+                Ok(upgraded) => tunnel(TokioIo::new(upgraded), authority, ctx).await,
+                Err(e) => eprintln!("proxy: CONNECT upgrade failed: {e}"),
+            }
+        };
+        tokio::select! {
+            _ = shutdown.cancelled() => {}
+            _ = run => {}
         }
     });
     Response::new(empty())

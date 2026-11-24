@@ -2,7 +2,7 @@ import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { SettingsService } from '../../core/settings/settings.service';
 import { TauriService, toAppError } from '../../core/tauri.service';
 import { PROXY_STORAGE, loadProxyConfig, saveProxyConfig, validPort } from './proxy-config';
-import { History, applyEvent, emptyHistory, indexOfKey, matchesFilter } from './proxy-history';
+import { History, applyEvent, emptyHistory, failPending, indexOfKey, matchesFilter } from './proxy-history';
 import { MAX_SCOPE_PATTERNS, inScope, normalizeScopePattern } from './proxy-scope';
 import { ProxyConfig, ProxyEntry, ProxyEvent, ProxyStatus } from './proxy.models';
 
@@ -83,8 +83,14 @@ export class ProxyService {
     }
   }
 
+  /** Incremented on every start/attach/stop: events from an older channel are ignored. */
+  private run = 0;
+
   private channel() {
-    return this.tauri.createChannel<ProxyEvent>((e) => this.onEvent(e));
+    const run = ++this.run;
+    return this.tauri.createChannel<ProxyEvent>((e) => {
+      if (run === this.run) this.onEvent(e);
+    });
   }
 
   onEvent(event: ProxyEvent): void {
@@ -153,6 +159,8 @@ export class ProxyService {
     this.busy.set(true);
     try {
       this.status.set(await this.tauri.invoke<ProxyStatus>('proxy_stop'));
+      this.run++;
+      this.history.update((h) => failPending(h));
       this.browserNotice.set(null);
     } catch (e) {
       this.error.set(toAppError(e).message);

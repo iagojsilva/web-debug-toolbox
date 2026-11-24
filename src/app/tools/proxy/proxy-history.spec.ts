@@ -4,6 +4,7 @@ import {
   applyEvent,
   emptyHistory,
   entryStatusLabel,
+  failPending,
   headerValue,
   indexOfKey,
   matchesFilter,
@@ -38,6 +39,17 @@ const request = (id: number, url?: string, method?: string): ProxyEvent => ({
 });
 
 describe('proxy history', () => {
+  it('fails pending entries when the proxy stops, keeping finished ones', () => {
+    let h = applyEvent(emptyHistory(), request(1));
+    h = applyEvent(h, request(2));
+    h = applyEvent(h, { type: 'response', id: 2, response: resp(200) });
+    h = failPending(h);
+    expect(h.entries.map((e) => e.state)).toEqual(['failed', 'done']);
+    expect(entryStatusLabel(h.entries[0])).toBe('ERR');
+    expect(h.byId.size).toBe(0);
+    expect(failPending(h)).toBe(h);
+  });
+
   it('adds requests as pending entries with host and path', () => {
     const h = applyEvent(emptyHistory(), request(1));
     expect(h.entries.length).toBe(1);

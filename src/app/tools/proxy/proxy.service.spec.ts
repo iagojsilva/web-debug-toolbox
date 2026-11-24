@@ -116,7 +116,22 @@ describe('ProxyService', () => {
     await svc.start();
     onMessage!({ type: 'request', request: req(1) });
     onMessage!({ type: 'response', id: 1, response: resp(204) });
-    expect(svc.entries().map((e) => e.state)).toEqual(['pending', 'done']);
+    expect(svc.entries().map((e) => e.state)).toEqual(['failed', 'done']);
+  });
+
+  it('ignores events arriving after stop and fails the pending requests', async () => {
+    const svc = create();
+    await svc.start();
+    const stale = onMessage!;
+    stale({ type: 'request', request: req(1) });
+    await svc.stop();
+    expect(svc.entries()[0].state).toBe('failed');
+    expect(svc.entries()[0].error).toContain('Proxy stopped');
+
+    stale({ type: 'request', request: req(2) });
+    stale({ type: 'response', id: 1, response: resp(200) });
+    expect(svc.entries().length).toBe(1);
+    expect(svc.entries()[0].state).toBe('failed');
   });
 
   it('reattaches to a proxy that is already running (webview reload)', async () => {
