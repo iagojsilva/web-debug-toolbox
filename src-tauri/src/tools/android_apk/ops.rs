@@ -52,6 +52,23 @@ impl Env {
         std::env::join_paths(&self.dirs).unwrap_or_default()
     }
 
+    /// `java`, skipping macOS's `/usr/bin/java` stub when no JDK is installed (it only prints
+    /// "Unable to locate a Java Runtime").
+    fn java(&self) -> Option<PathBuf> {
+        let found = self.find(locate::JAVA)?;
+        if cfg!(target_os = "macos") && found == Path::new("/usr/bin/java") {
+            let has_jdk = std::process::Command::new("/usr/libexec/java_home")
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success());
+            if !has_jdk {
+                return None;
+            }
+        }
+        Some(found)
+    }
+
     fn adb(&self) -> Result<PathBuf, AppError> {
         self.find(locate::ADB).ok_or_else(|| {
             AppError::Io(
@@ -68,7 +85,7 @@ impl Env {
             adb: s(self.find(locate::ADB)),
             apktool: s(self.find(locate::APKTOOL)),
             jadx: s(self.find(locate::JADX)),
-            java: s(self.find(locate::JAVA)),
+            java: s(self.java()),
             vscode: s(self.find(locate::VSCODE)),
             default_output_dir: s(self.home.as_ref().map(|h| h.join("web-debug-toolbox/android"))),
         }
@@ -313,8 +330,8 @@ pub fn decompile_command(
                     if !jar.is_file() {
                         return Err(AppError::validation(format!("{} does not exist", jar.display())));
                     }
-                    let java = env.find(locate::JAVA).ok_or_else(|| {
-                        AppError::Io("java was not found (needed to run apktool.jar). Install a JDK.".into())
+                    let java = env.java().ok_or_else(|| {
+                        AppError::Io("java was not found (needed to run apktool.jar). Install a JDK (macOS: `brew install openjdk`).".into())
                     })?;
                     let mut ja = vec![OsString::from("-jar"), jar.into_os_string()];
                     ja.extend(a);
