@@ -169,6 +169,10 @@ async fn jadx_gets_the_base_and_code_splits_and_partial_output_counts() {
 async fn apktool_failure_without_output_is_an_error() {
     let f = fixture(&[("adb", FAKE_ADB), ("apktool", FAKE_APKTOOL_BROKEN)]);
     let r = pulled(&f).await;
+    // Output left by an earlier run must not make this failure look like a partial success.
+    let stale = PathBuf::from(&r.app_dir).join("apktool");
+    std::fs::create_dir_all(&stale).unwrap();
+    std::fs::write(stale.join("old.smali"), "x").unwrap();
     let req = DecompileRequest {
         app_dir: r.app_dir,
         decompiler: Decompiler::Apktool,
@@ -176,6 +180,7 @@ async fn apktool_failure_without_output_is_an_error() {
     };
     let e = decompile(&f.env, &req).await.unwrap_err().to_string();
     assert!(e.contains("AndrolibException"), "{e}");
+    assert!(!stale.join("old.smali").exists());
 }
 
 #[tokio::test]

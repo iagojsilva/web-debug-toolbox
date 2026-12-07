@@ -362,6 +362,12 @@ pub async fn decompile(env: &Env, req: &DecompileRequest) -> Result<DecompileRes
         Decompiler::Jadx => "jadx",
     });
     let (program, a) = decompile_command(env, req, &apks, &output_dir)?;
+    // Start clean: stale files from an earlier run would mix in (jadx does not empty its output
+    // folder) and would make a failed run look like it wrote something.
+    if output_dir.exists() {
+        std::fs::remove_dir_all(&output_dir)
+            .map_err(|e| AppError::Io(format!("Could not clear {}: {e}", output_dir.display())))?;
+    }
     let command = display_command(&program, &a);
     let started = Instant::now();
     let out = exec(env, &program, &a, DECOMPILE).await?;

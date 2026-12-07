@@ -83,6 +83,14 @@ describe('AndroidApkService', () => {
     expect(commands().filter((c) => c === 'android_tools').length).toBe(1);
   });
 
+  it('refresh looks for the programs again', async () => {
+    await svc.init();
+    responses['android_tools'] = () => ({ ...TOOLS, apktool: '/opt/homebrew/bin/apktool' });
+    await svc.refresh();
+    expect(svc.tools()?.apktool).toBe('/opt/homebrew/bin/apktool');
+    expect(commands().filter((c) => c === 'android_devices').length).toBe(2);
+  });
+
   it('does not list apps of an unauthorized device', async () => {
     await svc.init();
     await svc.selectDevice('UNAUTH');

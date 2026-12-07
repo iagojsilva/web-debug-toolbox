@@ -89,6 +89,12 @@ export class AndroidApkService {
     this.config.update((c) => ({ ...c, [key]: value }));
   }
 
+  /** The Refresh button: looks for the programs again (one may have just been installed) and lists the devices. */
+  async refresh(): Promise<void> {
+    await this.loadTools();
+    await this.refreshDevices();
+  }
+
   async loadTools(): Promise<void> {
     try {
       this.tools.set(await this.tauri.invoke<ToolPaths>('android_tools'));
