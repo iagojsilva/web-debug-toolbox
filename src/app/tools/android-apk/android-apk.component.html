@@ -141,6 +141,109 @@
           <p class="muted empty">Select a connected device to see its apps.</p>
         }
       </div>
+
+      <div class="card decompiled-card" data-testid="decompiled-card">
+        <div class="card-head">
+          <span class="card-title"><i class="pi pi-folder"></i> Decompiled on disk</span>
+          @if (svc.decompiledApps().length) {
+            <span class="muted">{{ svc.decompiledApps().length }}</span>
+          }
+          <span class="spacer"></span>
+          <p-button
+            icon="pi pi-refresh"
+            [text]="true"
+            size="small"
+            severity="secondary"
+            ariaLabel="Rescan folder"
+            pTooltip="Rescan the output folder"
+            [loading]="svc.loadingDecompiled()"
+            (onClick)="svc.loadDecompiled()"
+            data-testid="rescan-decompiled"
+          />
+        </div>
+        <p class="muted hint">
+          apktool folders already in <span class="mono">{{ svc.outputDir() }}</span>. Rebuild one into a signed APK
+          without pulling it again.
+        </p>
+        @if (diskRebuildMissing(); as missing) {
+          <small class="field-warning"><i class="pi pi-exclamation-triangle"></i> {{ missing }}</small>
+        }
+        @for (app of svc.decompiledApps(); track trackApp($index, app)) {
+          <div class="decompiled-app" [attr.data-package]="app.package">
+            <div class="decompiled-head">
+              <span class="mono ellipsis" [pTooltip]="app.appDir" [showDelay]="400">{{ app.package }}</span>
+              <span class="spacer"></span>
+              @if (app.networkConfigAdded) {
+                <p-tag severity="info" value="net config" pTooltip="Manifest already trusts user CAs" />
+              }
+              @if (app.rebuilt) {
+                <p-tag severity="success" value="rebuilt" pTooltip="A signed APK is already in rebuilt/" />
+              }
+            </div>
+            <small class="muted">
+              @if (app.splitCount) {
+                Split app · {{ app.splitCount }} split{{ app.splitCount === 1 ? '' : 's' }}
+              } @else {
+                Single APK
+              }
+              @if (!app.hasApks) {
+                · no base APK pulled (rebuild only)
+              }
+            </small>
+            <div class="actions">
+              <p-button
+                label="Rebuild APK"
+                icon="pi pi-wrench"
+                size="small"
+                severity="secondary"
+                [outlined]="true"
+                [loading]="svc.busyAppDir() === app.appDir && svc.task() === 'rebuild'"
+                [disabled]="svc.busy() || !!diskRebuildMissing()"
+                (onClick)="svc.rebuildApp(app)"
+                [attr.data-testid]="'disk-rebuild-' + app.package"
+              />
+              <p-button
+                label="Rebuild & install"
+                icon="pi pi-bolt"
+                size="small"
+                [loading]="svc.busyAppDir() === app.appDir && svc.task() !== 'rebuild'"
+                [disabled]="svc.busy() || !!diskRebuildMissing() || !svc.deviceReady()"
+                [pTooltip]="svc.deviceReady() ? '' : 'Connect a device to install'"
+                (onClick)="svc.rebuildAndInstallApp(app)"
+                [attr.data-testid]="'disk-rebuild-install-' + app.package"
+              />
+            </div>
+            @if (svc.diskRebuild(app); as built) {
+              <div class="disk-rebuilt" [pTooltip]="built.apkPath" [showDelay]="400">
+                <i class="pi pi-check-circle"></i>
+                <span class="muted"
+                  >{{ formatSize(built.sizeBytes)
+                  }}{{ built.networkConfigAdded ? ' · net config' : ''
+                  }}{{ built.splitApks.length ? ' · ' + built.splitApks.length + ' split' + (built.splitApks.length === 1 ? '' : 's') : '' }}</span
+                >
+                <span class="spacer"></span>
+                <p-button
+                  icon="pi pi-folder-open"
+                  [text]="true"
+                  size="small"
+                  severity="secondary"
+                  ariaLabel="Show in folder"
+                  pTooltip="Show in folder"
+                  (onClick)="svc.reveal(built.apkPath)"
+                />
+              </div>
+            }
+          </div>
+        } @empty {
+          <p class="muted empty">
+            @if (svc.loadingDecompiled()) {
+              Scanning…
+            } @else {
+              Nothing decompiled with apktool yet. Pull an app and decompile it, then it shows up here.
+            }
+          </p>
+        }
+      </div>
     </section>
 
     <!-- Right: the selected app -->

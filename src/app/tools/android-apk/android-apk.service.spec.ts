@@ -3,7 +3,7 @@ import { TauriService } from '../../core/tauri.service';
 import { memoryStorage } from '../request-repeater/repeater-persistence.spec';
 import { ANDROID_CONFIG_KEY, ANDROID_STORAGE } from './android-apk-config';
 import { device, pkg } from './android-apk.spec';
-import { DecompileResult, PullResult, RebuildResult, ToolPaths } from './android-apk.models';
+import { DecompileResult, DecompiledApp, PullResult, RebuildResult, ToolPaths } from './android-apk.models';
 import { AndroidApkService } from './android-apk.service';
 
 const TOOLS: ToolPaths = {
@@ -50,6 +50,27 @@ const REBUILT: RebuildResult = {
   durationMs: 3000,
 };
 
+const DECOMPILED_APPS: DecompiledApp[] = [
+  {
+    package: 'com.example.app',
+    appDir: PULL.appDir,
+    apktoolDir: PULL.appDir + '/apktool',
+    splitCount: 1,
+    hasApks: true,
+    networkConfigAdded: false,
+    rebuilt: false,
+  },
+  {
+    package: 'com.other.app',
+    appDir: '/home/me/web-debug-toolbox/android/com.other.app',
+    apktoolDir: '/home/me/web-debug-toolbox/android/com.other.app/apktool',
+    splitCount: 0,
+    hasApks: true,
+    networkConfigAdded: true,
+    rebuilt: true,
+  },
+];
+
 describe('AndroidApkService', () => {
   let svc: AndroidApkService;
   let storage: Storage;
@@ -69,6 +90,7 @@ describe('AndroidApkService', () => {
       android_open_vscode: () => 'code',
       android_pair: () => 'Successfully paired to 10.0.0.5:37000',
       android_connect: () => 'connected to 10.0.0.5:41000',
+      android_decompiled: () => DECOMPILED_APPS,
     };
     invoke = jasmine.createSpy('invoke').and.callFake((cmd: string, args: Record<string, unknown>) => {
       const r = responses[cmd];
@@ -244,6 +266,53 @@ describe('AndroidApkService', () => {
     expect(await svc.rebuildAndInstall()).toBeFalse();
     expect(svc.error()).toContain('Uninstall original first');
     expect(svc.currentRebuild()).toEqual(REBUILT);
+  });
+
+  it('lists the decompiled apps on disk on init, scanning the output folder', async () => {
+    svc.setConfig('outputDir', '~/apks');
+    await svc.init();
+    expect(invoke).toHaveBeenCalledWith('android_decompiled', { outputDir: '~/apks' });
+    expect(svc.decompiledApps()).toEqual(DECOMPILED_APPS);
+  });
+
+  it('rebuilds a disk-listed app and rescans to refresh its flags', async () => {
+    await svc.init();
+    const app = svc.decompiledApps()[0];
+    svc.setConfig('addNetworkConfig', true);
+    const res = await svc.rebuildApp(app);
+    expect(res).toEqual(REBUILT);
+    expect(invoke).toHaveBeenCalledWith('android_rebuild', {
+      request: { appDir: app.appDir, addNetworkConfig: true, apktoolJar: null },
+    });
+    expect(svc.diskRebuild(app)).toEqual(REBUILT);
+    // The rescan runs after a successful rebuild.
+    expect(commands().filter((c) => c === 'android_decompiled').length).toBe(2);
+    expect(svc.busyAppDir()).toBeNull();
+  });
+
+  it('rebuilds then installs a disk-listed app on the selected device', async () => {
+    await svc.init();
+    const app = svc.decompiledApps()[0];
+    expect(await svc.rebuildAndInstallApp(app)).toBeTrue();
+    expect(invoke).toHaveBeenCalledWith('android_install', {
+      request: {
+        serial: 'R58',
+        apkPath: REBUILT.apkPath,
+        splitApks: REBUILT.splitApks,
+        package: 'com.example.app',
+        reinstall: false,
+      },
+    });
+    expect(svc.info()).toContain('Installed');
+  });
+
+  it('does not install a disk-listed app without a usable device', async () => {
+    responses['android_devices'] = () => [device('UNAUTH', 'unauthorized')];
+    await svc.init();
+    const app = svc.decompiledApps()[0];
+    await svc.rebuildApp(app);
+    expect(await svc.installApp(app)).toBeFalse();
+    expect(commands()).not.toContain('android_install');
   });
 
   it('pairs, then connects and selects the wireless device', async () => {

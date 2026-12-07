@@ -59,6 +59,20 @@ export interface DecompileResult {
   durationMs: number;
 }
 
+/** An app already decompiled with apktool in the output folder, offered for rebuilding. */
+export interface DecompiledApp {
+  package: string;
+  appDir: string;
+  apktoolDir: string;
+  /** Pulled split APKs (base excluded). Non-zero means install uses install-multiple. */
+  splitCount: number;
+  /** The base APK is still under `apk/`, so the app can be reinstalled after a rebuild. */
+  hasApks: boolean;
+  networkConfigAdded: boolean;
+  /** A previously rebuilt, signed base APK is present under `rebuilt/`. */
+  rebuilt: boolean;
+}
+
 export interface RebuildRequest {
   appDir: string;
   addNetworkConfig: boolean;

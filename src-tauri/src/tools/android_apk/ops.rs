@@ -15,8 +15,8 @@ use super::adb;
 use super::locate;
 use super::rebuild;
 use super::models::{
-    AdbDevice, AndroidPackage, DecompileRequest, DecompileResult, Decompiler, InstallRequest,
-    PullResult, PulledFile, RebuildRequest, RebuildResult, ToolPaths,
+    AdbDevice, AndroidPackage, DecompileRequest, DecompileResult, Decompiler, DecompiledApp,
+    InstallRequest, PullResult, PulledFile, RebuildRequest, RebuildResult, ToolPaths,
 };
 
 const QUICK: Duration = Duration::from_secs(30);
@@ -331,6 +331,70 @@ pub fn local_apks(app_dir: &Path) -> Result<Vec<PathBuf>, AppError> {
         return Err(AppError::Io(format!("No pulled APKs in {}; pull the app first", dir.display())));
     }
     Ok(apks)
+}
+
+/// The default output folder (`~/web-debug-toolbox/android`) when none is set.
+fn output_root(env: &Env, output_dir: &str) -> Result<PathBuf, AppError> {
+    let dir = output_dir.trim();
+    if !dir.is_empty() {
+        return Ok(locate::expand_home(dir, env.home.as_deref()));
+    }
+    env.home
+        .as_ref()
+        .map(|h| h.join("web-debug-toolbox/android"))
+        .ok_or_else(|| AppError::validation("No output folder set and no home directory was found."))
+}
+
+/// A signed base APK already sits in `<app_dir>/rebuilt`.
+fn rebuilt_base_exists(app_dir: &Path) -> bool {
+    std::fs::read_dir(app_dir.join(REBUILT_SUBDIR))
+        .map(|d| {
+            d.flatten()
+                .filter_map(|e| e.file_name().into_string().ok())
+                .any(|n| rebuild::signed_stem(&n) == Some("base"))
+        })
+        .unwrap_or(false)
+}
+
+/// Lists the apps already decompiled with apktool under `output_dir` (each an
+/// `<output_dir>/<package>/apktool` folder with an `AndroidManifest.xml`), so they can be rebuilt
+/// without pulling again. An empty `output_dir` means the default folder. Sorted by package.
+pub fn decompiled(env: &Env, output_dir: &str) -> Result<Vec<DecompiledApp>, AppError> {
+    let root = output_root(env, output_dir)?;
+    let mut apps = Vec::new();
+    let Ok(entries) = std::fs::read_dir(&root) else {
+        return Ok(apps); // folder does not exist yet: nothing decompiled
+    };
+    for entry in entries.flatten() {
+        let app_dir = entry.path();
+        let apktool_dir = app_dir.join(APKTOOL_SUBDIR);
+        if !apktool_dir.join("AndroidManifest.xml").is_file() {
+            continue;
+        }
+        let package = app_dir
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let apks = local_apks(&app_dir).unwrap_or_default();
+        let is_base = |p: &PathBuf| p.file_name().is_some_and(|n| n == "base.apk");
+        let has_apks = apks.iter().any(is_base);
+        let split_count = apks.iter().filter(|p| !is_base(p)).count();
+        let network_config_added = std::fs::read_to_string(apktool_dir.join("AndroidManifest.xml"))
+            .map(|m| m.contains(&format!("@xml/{}", rebuild::NSC_RES)))
+            .unwrap_or(false);
+        let rebuilt = rebuilt_base_exists(&app_dir);
+        apps.push(DecompiledApp {
+            package,
+            app_dir: app_dir.display().to_string(),
+            apktool_dir: apktool_dir.display().to_string(),
+            split_count,
+            has_apks,
+            network_config_added,
+            rebuilt,
+        });
+    }
+    apps.sort_by(|a, b| a.package.cmp(&b.package));
+    Ok(apps)
 }
 
 /// Resolves apktool to a program and the argument prefix before its subcommand: the `apktool`

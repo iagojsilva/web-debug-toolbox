@@ -508,3 +508,66 @@ async fn install_explains_a_signature_conflict() {
     let e = install(&f.env, &req).await.unwrap_err().to_string();
     assert!(e.contains("Uninstall original first"), "{e}");
 }
+
+/// Writes `<app_dir>/apk/<name>` with some bytes.
+fn write_apk(app_dir: &Path, name: &str) {
+    let dir = app_dir.join("apk");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(name), "APK").unwrap();
+}
+
+#[test]
+fn decompiled_lists_apktool_folders_with_their_state() {
+    let f = fixture(&[]);
+
+    // A split app: base + one split pulled, no rebuild yet.
+    let cinemas = apktool_folder(&f, "com.ingresso.cinemas");
+    write_apk(&cinemas, "base.apk");
+    write_apk(&cinemas, "split_config.arm64_v8a.apk");
+
+    // A single-APK app, already patched with the network config and already rebuilt.
+    let simple = apktool_folder(&f, "com.example.simple");
+    write_apk(&simple, "base.apk");
+    std::fs::write(
+        simple.join("apktool/AndroidManifest.xml"),
+        format!(
+            "<manifest><application android:networkSecurityConfig=\"@xml/{}\"></application></manifest>",
+            rebuild::NSC_RES
+        ),
+    )
+    .unwrap();
+    let rebuilt = simple.join("rebuilt");
+    std::fs::create_dir_all(&rebuilt).unwrap();
+    std::fs::write(rebuilt.join("base-aligned-debugSigned.apk"), "SIGNED").unwrap();
+
+    // A jadx-only folder (no apktool manifest) is ignored.
+    let jadx_only = f.home.path().join("out/com.example.jadx/jadx/sources");
+    std::fs::create_dir_all(&jadx_only).unwrap();
+
+    let apps = decompiled(&f.env, "~/out").unwrap();
+    assert_eq!(apps.len(), 2);
+
+    // Sorted by package.
+    let simple_app = &apps[0];
+    assert_eq!(simple_app.package, "com.example.simple");
+    assert!(simple_app.has_apks);
+    assert_eq!(simple_app.split_count, 0);
+    assert!(simple_app.network_config_added);
+    assert!(simple_app.rebuilt);
+    assert!(simple_app.apktool_dir.ends_with("com.example.simple/apktool"));
+
+    let cinemas_app = &apps[1];
+    assert_eq!(cinemas_app.package, "com.ingresso.cinemas");
+    assert!(cinemas_app.has_apks);
+    assert_eq!(cinemas_app.split_count, 1);
+    assert!(!cinemas_app.network_config_added);
+    assert!(!cinemas_app.rebuilt);
+}
+
+#[test]
+fn decompiled_is_empty_when_the_output_folder_is_missing() {
+    let f = fixture(&[]);
+    assert!(decompiled(&f.env, "~/does-not-exist").unwrap().is_empty());
+    // An empty string falls back to the default folder, which also does not exist here.
+    assert!(decompiled(&f.env, "").unwrap().is_empty());
+}

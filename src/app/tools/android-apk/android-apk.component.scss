@@ -283,3 +283,29 @@
   flex-direction: column;
   gap: 0.5rem;
 }
+
+.decompiled-app {
+  border-top: 1px solid var(--p-content-border-color);
+  padding-top: 0.6rem;
+  margin-top: 0.6rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+
+  .decompiled-head {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+}
+
+.disk-rebuilt {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+
+  .pi-check-circle {
+    color: var(--p-primary-color);
+  }
+}

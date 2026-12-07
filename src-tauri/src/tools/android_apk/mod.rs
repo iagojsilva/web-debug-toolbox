@@ -10,8 +10,8 @@ pub mod rebuild;
 
 use crate::error::AppError;
 use models::{
-    AdbDevice, AndroidPackage, DecompileRequest, DecompileResult, InstallRequest, PullResult,
-    RebuildRequest, RebuildResult, ToolPaths,
+    AdbDevice, AndroidPackage, DecompileRequest, DecompileResult, DecompiledApp, InstallRequest,
+    PullResult, RebuildRequest, RebuildResult, ToolPaths,
 };
 use ops::Env;
 
@@ -54,6 +54,12 @@ pub async fn android_pull(serial: String, package: String, output_dir: String) -
 #[tauri::command]
 pub async fn android_decompile(request: DecompileRequest) -> Result<DecompileResult, AppError> {
     ops::decompile(&Env::current(), &request).await
+}
+
+/// Lists the apps already decompiled with apktool under `output_dir` (empty = the default folder).
+#[tauri::command]
+pub fn android_decompiled(output_dir: String) -> Result<Vec<DecompiledApp>, AppError> {
+    ops::decompiled(&Env::current(), &output_dir)
 }
 
 #[tauri::command]

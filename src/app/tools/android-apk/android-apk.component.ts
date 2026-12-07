@@ -15,7 +15,7 @@ import { TooltipModule } from 'primeng/tooltip';
 import { TOOLS } from '../../core/tool-registry';
 import { formatSize } from '../request-repeater/format';
 import { deviceLabel, deviceUsable, joinPath, stateHint } from './android-apk';
-import { AdbDevice, AndroidPackage, Decompiler, ToolPaths } from './android-apk.models';
+import { AdbDevice, AndroidPackage, Decompiler, DecompiledApp, ToolPaths } from './android-apk.models';
 import { AndroidApkService } from './android-apk.service';
 
 interface ToolStatus {
@@ -90,6 +90,16 @@ export class AndroidApkComponent implements OnInit {
     return null;
   });
 
+  /** Why a disk-listed app can't be rebuilt (missing apktool/signer); null when it can. */
+  readonly diskRebuildMissing = computed(() => {
+    const t = this.svc.tools();
+    if (!t) return null;
+    const c = this.svc.config();
+    if (!t.apktool && !c.apktoolJar.trim()) return 'apktool was not found: install it or set the path to apktool.jar.';
+    if (!t.uberApkSigner) return 'uber-apk-signer was not found. Run `pnpm third-party` in the repository.';
+    return null;
+  });
+
   /** Where the selected app will be pulled to. */
   readonly targetDir = computed(() => {
     const pkg = this.svc.selectedPackage();
@@ -107,6 +117,10 @@ export class AndroidApkComponent implements OnInit {
 
   trackDevice(_: number, d: AdbDevice): string {
     return d.serial;
+  }
+
+  trackApp(_: number, a: DecompiledApp): string {
+    return a.appDir;
   }
 
   totalSize(): number {

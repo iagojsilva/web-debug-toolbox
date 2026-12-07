@@ -64,6 +64,26 @@ pub struct PullResult {
     pub files: Vec<PulledFile>,
 }
 
+/// An app already decompiled with apktool in the output folder (`<outputDir>/<package>/apktool`),
+/// offered for rebuilding without pulling it again.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DecompiledApp {
+    /// The folder name, normally the package (e.g. `com.ingresso.cinemas`).
+    pub package: String,
+    /// `<outputDir>/<package>`: pass as a [`RebuildRequest`]'s `app_dir`.
+    pub app_dir: String,
+    pub apktool_dir: String,
+    /// Pulled split APKs (base excluded). Non-zero means install needs install-multiple.
+    pub split_count: usize,
+    /// The base APK is still present under `apk/`, so the app can be reinstalled after a rebuild.
+    pub has_apks: bool,
+    /// The decoded manifest already references the injected network security config.
+    pub network_config_added: bool,
+    /// A previously rebuilt, signed base APK is present under `rebuilt/`.
+    pub rebuilt: bool,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RebuildRequest {

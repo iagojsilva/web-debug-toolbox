@@ -9,6 +9,7 @@ import {
   AndroidTask,
   DecompileRequest,
   DecompileResult,
+  DecompiledApp,
   InstallRequest,
   PullResult,
   RebuildRequest,
@@ -47,6 +48,14 @@ export class AndroidApkService {
   readonly pulls = signal<Record<string, PullResult>>({});
   readonly decompiles = signal<Record<string, DecompileResult>>({});
   readonly rebuilds = signal<Record<string, RebuildResult>>({});
+
+  /** Apps already decompiled with apktool in the output folder, offered for rebuild. */
+  readonly decompiledApps = signal<DecompiledApp[]>([]);
+  readonly loadingDecompiled = signal(false);
+  /** Rebuild results for disk-listed apps, keyed by `appDir`. */
+  readonly diskRebuilds = signal<Record<string, RebuildResult>>({});
+  /** The `appDir` of the disk app currently rebuilding/installing, for a per-row spinner. */
+  readonly busyAppDir = signal<string | null>(null);
 
   readonly task = signal<AndroidTask | null>(null);
   readonly error = signal<string | null>(null);
@@ -100,6 +109,7 @@ export class AndroidApkService {
     this.started = true;
     await this.loadTools();
     await this.refreshDevices();
+    await this.loadDecompiled();
   }
 
   setConfig<K extends keyof AndroidConfig>(key: K, value: AndroidConfig[K]): void {
@@ -110,6 +120,77 @@ export class AndroidApkService {
   async refresh(): Promise<void> {
     await this.loadTools();
     await this.refreshDevices();
+    await this.loadDecompiled();
+  }
+
+  /** Lists the apps already decompiled with apktool in the output folder. */
+  async loadDecompiled(): Promise<void> {
+    if (this.loadingDecompiled()) return;
+    this.loadingDecompiled.set(true);
+    try {
+      const apps = await this.tauri.invoke<DecompiledApp[]>('android_decompiled', { outputDir: this.outputDir() });
+      this.decompiledApps.set(apps);
+    } catch (e) {
+      this.error.set(toAppError(e).message);
+    } finally {
+      this.loadingDecompiled.set(false);
+    }
+  }
+
+  /** The last rebuild of a disk-listed app, if it was rebuilt in this session. */
+  diskRebuild(app: DecompiledApp): RebuildResult | null {
+    return this.diskRebuilds()[app.appDir] ?? null;
+  }
+
+  /** Rebuilds a disk-listed decompiled app into a signed APK (optionally with the network config). */
+  async rebuildApp(app: DecompiledApp): Promise<RebuildResult | null> {
+    if (this.busy()) return null;
+    this.busyAppDir.set(app.appDir);
+    const c = this.config();
+    const request: RebuildRequest = {
+      appDir: app.appDir,
+      addNetworkConfig: c.addNetworkConfig,
+      apktoolJar: c.apktoolJar.trim() || null,
+    };
+    try {
+      const res = await this.run('rebuild', () => this.tauri.invoke<RebuildResult>('android_rebuild', { request }));
+      if (res) {
+        this.diskRebuilds.update((r) => ({ ...r, [app.appDir]: res }));
+        await this.loadDecompiled(); // refresh the "rebuilt" flag and network-config badge
+      }
+      return res;
+    } finally {
+      this.busyAppDir.set(null);
+    }
+  }
+
+  /** Installs a disk-listed app's rebuilt APK on the selected device. */
+  async installApp(app: DecompiledApp): Promise<boolean> {
+    const serial = this.selectedSerial();
+    const built = this.diskRebuilds()[app.appDir];
+    if (!serial || !built || !this.deviceReady()) return false;
+    this.busyAppDir.set(app.appDir);
+    const request: InstallRequest = {
+      serial,
+      apkPath: built.apkPath,
+      splitApks: built.splitApks,
+      package: app.package,
+      reinstall: this.config().reinstall,
+    };
+    try {
+      const msg = await this.run('install', () => this.tauri.invoke<string>('android_install', { request }));
+      if (msg === null) return false;
+      this.info.set(msg);
+      return true;
+    } finally {
+      this.busyAppDir.set(null);
+    }
+  }
+
+  /** Rebuild → install a disk-listed app, stopping at the first failure. */
+  async rebuildAndInstallApp(app: DecompiledApp): Promise<boolean> {
+    if (!(await this.rebuildApp(app))) return false;
+    return this.installApp(app);
   }
 
   async loadTools(): Promise<void> {
