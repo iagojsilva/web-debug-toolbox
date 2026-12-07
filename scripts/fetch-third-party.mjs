@@ -23,6 +23,8 @@ const BIN = path.join(DIR, 'bin');
 export const VERSIONS = {
   jadx: '1.5.7',
   apktool: '2.12.1',
+  // Self-contained APK signer: embedded debug keystore + zipalign, runs on the JRE (no JDK/keytool).
+  uberApkSigner: '1.3.0',
   java: '21',
 };
 
