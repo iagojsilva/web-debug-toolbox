@@ -10,6 +10,7 @@ import { PanelModule } from 'primeng/panel';
 import { ProgressSpinnerModule } from 'primeng/progressspinner';
 import { SelectButtonModule } from 'primeng/selectbutton';
 import { TagModule } from 'primeng/tag';
+import { ToggleSwitchModule } from 'primeng/toggleswitch';
 import { TooltipModule } from 'primeng/tooltip';
 import { TOOLS } from '../../core/tool-registry';
 import { formatSize } from '../request-repeater/format';
@@ -27,6 +28,7 @@ const TOOL_STATUS: ToolStatus[] = [
   { key: 'adb', label: 'adb', missingHint: 'Run `pnpm third-party` in the repository (downloads adb, jadx, apktool and Java into third_party/)' },
   { key: 'jadx', label: 'jadx', missingHint: 'Run `pnpm third-party` in the repository' },
   { key: 'apktool', label: 'apktool', missingHint: 'Run `pnpm third-party` in the repository, or set apktool.jar below' },
+  { key: 'uberApkSigner', label: 'signer', missingHint: 'uber-apk-signer, to sign a rebuilt APK. Run `pnpm third-party` in the repository' },
   { key: 'vscode', label: 'VS Code', missingHint: "In VS Code: Command Palette → Shell Command: Install 'code' command in PATH" },
 ];
 
@@ -44,6 +46,7 @@ const TOOL_STATUS: ToolStatus[] = [
     ProgressSpinnerModule,
     SelectButtonModule,
     TagModule,
+    ToggleSwitchModule,
     TooltipModule,
   ],
   templateUrl: './android-apk.component.html',
@@ -74,6 +77,17 @@ export class AndroidApkComponent implements OnInit {
     if (c.decompiler === 'jadx') return t.jadx ? null : 'jadx was not found';
     if (t.apktool) return null;
     return c.apktoolJar.trim() ? null : 'apktool was not found: install it or set the path to apktool.jar';
+  });
+
+  /** Why a rebuild can't run yet (needs an apktool decompile, apktool and the signer). */
+  readonly rebuildMissing = computed(() => {
+    const t = this.svc.tools();
+    if (!t) return null;
+    if (!this.svc.canRebuild()) return 'Decompile with apktool first (jadx output cannot be rebuilt).';
+    const c = this.svc.config();
+    if (!t.apktool && !c.apktoolJar.trim()) return 'apktool was not found: install it or set the path to apktool.jar.';
+    if (!t.uberApkSigner) return 'uber-apk-signer was not found. Run `pnpm third-party` in the repository.';
+    return null;
   });
 
   /** Where the selected app will be pulled to. */

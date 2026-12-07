@@ -13,20 +13,27 @@ use crate::tools::proxy::browser;
 
 use super::adb;
 use super::locate;
+use super::rebuild;
 use super::models::{
-    AdbDevice, AndroidPackage, DecompileRequest, DecompileResult, Decompiler, PullResult,
-    PulledFile, ToolPaths,
+    AdbDevice, AndroidPackage, DecompileRequest, DecompileResult, Decompiler, InstallRequest,
+    PullResult, PulledFile, RebuildRequest, RebuildResult, ToolPaths,
 };
 
 const QUICK: Duration = Duration::from_secs(30);
 const SHELL: Duration = Duration::from_secs(90);
 const PULL: Duration = Duration::from_secs(20 * 60);
 const DECOMPILE: Duration = Duration::from_secs(60 * 60);
+const REBUILD: Duration = Duration::from_secs(30 * 60);
+const INSTALL: Duration = Duration::from_secs(10 * 60);
 /// Characters of program output kept for the log.
 const LOG_MAX: usize = 20_000;
 
 /// Sub-folders of an app's folder.
 pub const APK_SUBDIR: &str = "apk";
+/// Where `apktool d` writes, and the folder rebuilt.
+pub const APKTOOL_SUBDIR: &str = "apktool";
+/// Where the rebuilt + signed APK is written.
+pub const REBUILT_SUBDIR: &str = "rebuilt";
 
 /// Where programs are looked up, and the home folder (for `~`).
 #[derive(Debug, Clone)]
@@ -86,6 +93,7 @@ impl Env {
             apktool: s(self.find(locate::APKTOOL)),
             jadx: s(self.find(locate::JADX)),
             java: s(self.java()),
+            uber_apk_signer: s(self.find(locate::UBER_SIGNER)),
             vscode: s(self.find(locate::VSCODE)),
             default_output_dir: s(self.home.as_ref().map(|h| h.join("web-debug-toolbox/android"))),
         }
@@ -325,6 +333,32 @@ pub fn local_apks(app_dir: &Path) -> Result<Vec<PathBuf>, AppError> {
     Ok(apks)
 }
 
+/// Resolves apktool to a program and the argument prefix before its subcommand: the `apktool`
+/// command directly, else `java -jar apktool.jar`.
+fn apktool_program(env: &Env, apktool_jar: &Option<String>) -> Result<(PathBuf, Vec<OsString>), AppError> {
+    if let Some(apktool) = env.find(locate::APKTOOL) {
+        return Ok((apktool, Vec::new()));
+    }
+    let jar = apktool_jar.as_deref().map(str::trim).filter(|j| !j.is_empty());
+    match jar {
+        Some(jar) => {
+            let jar = locate::expand_home(jar, env.home.as_deref());
+            if !jar.is_file() {
+                return Err(AppError::validation(format!("{} does not exist", jar.display())));
+            }
+            let java = env.java().ok_or_else(|| {
+                AppError::Io("java was not found (needed to run apktool.jar). Run `pnpm third-party` or install a JDK.".into())
+            })?;
+            Ok((java, vec![OsString::from("-jar"), jar.into_os_string()]))
+        }
+        None => Err(AppError::Io(
+            "apktool was not found. Run `pnpm third-party` in the repository to download it, install it, \
+             or set the path to apktool.jar."
+                .into(),
+        )),
+    }
+}
+
 /// The program and arguments for a decompiler run.
 pub fn decompile_command(
     env: &Env,
@@ -335,32 +369,11 @@ pub fn decompile_command(
     let base = apks.first().ok_or_else(|| AppError::Io("No APK to decompile".into()))?;
     match req.decompiler {
         Decompiler::Apktool => {
-            let mut a = args(["d", "-f", "-o"]);
+            let (program, mut a) = apktool_program(env, &req.apktool_jar)?;
+            a.extend(args(["d", "-f", "-o"]));
             a.push(output_dir.into());
             a.push(base.into());
-            if let Some(apktool) = env.find(locate::APKTOOL) {
-                return Ok((apktool, a));
-            }
-            let jar = req.apktool_jar.as_deref().map(str::trim).filter(|j| !j.is_empty());
-            match jar {
-                Some(jar) => {
-                    let jar = locate::expand_home(jar, env.home.as_deref());
-                    if !jar.is_file() {
-                        return Err(AppError::validation(format!("{} does not exist", jar.display())));
-                    }
-                    let java = env.java().ok_or_else(|| {
-                        AppError::Io("java was not found (needed to run apktool.jar). Run `pnpm third-party` or install a JDK.".into())
-                    })?;
-                    let mut ja = vec![OsString::from("-jar"), jar.into_os_string()];
-                    ja.extend(a);
-                    Ok((java, ja))
-                }
-                None => Err(AppError::Io(
-                    "apktool was not found. Run `pnpm third-party` in the repository to download it, install it, \
-                     or set the path to apktool.jar."
-                        .into(),
-                )),
-            }
+            Ok((program, a))
         }
         Decompiler::Jadx => {
             let jadx = env.find(locate::JADX).ok_or_else(|| {
@@ -446,6 +459,155 @@ pub fn open_vscode(env: &Env, path: &str) -> Result<String, AppError> {
          from the Command Palette, then try again."
             .into(),
     ))
+}
+
+/// Injects the network security config into a decoded apktool folder: writes
+/// `res/xml/<NSC_RES>.xml` and points `<application android:networkSecurityConfig>` at it.
+fn add_network_config(apktool_dir: &Path) -> Result<(), AppError> {
+    let xml_dir = apktool_dir.join("res").join("xml");
+    std::fs::create_dir_all(&xml_dir)
+        .map_err(|e| AppError::Io(format!("Could not create {}: {e}", xml_dir.display())))?;
+    std::fs::write(
+        xml_dir.join(format!("{}.xml", rebuild::NSC_RES)),
+        rebuild::network_security_config_xml(),
+    )?;
+    let manifest_path = apktool_dir.join("AndroidManifest.xml");
+    let manifest = std::fs::read_to_string(&manifest_path).map_err(|e| {
+        AppError::Io(format!("Could not read {}: {e}", manifest_path.display()))
+    })?;
+    std::fs::write(&manifest_path, rebuild::patch_manifest(&manifest)?)?;
+    Ok(())
+}
+
+/// Rebuilds a decompiled app (`<app_dir>/apktool`) into an installable, debug-signed APK, optionally
+/// injecting the network security config first. apktool builds it; uber-apk-signer zipaligns and
+/// signs it with an embedded debug key.
+pub async fn rebuild(env: &Env, req: &RebuildRequest) -> Result<RebuildResult, AppError> {
+    let app_dir = locate::expand_home(req.app_dir.trim(), env.home.as_deref());
+    let apktool_dir = app_dir.join(APKTOOL_SUBDIR);
+    if !apktool_dir.join("AndroidManifest.xml").is_file() {
+        return Err(AppError::validation(format!(
+            "{} is not an apktool folder. Decompile with apktool first (jadx output cannot be rebuilt).",
+            apktool_dir.display()
+        )));
+    }
+    // Resolve the signer before doing any work, so a missing signer fails fast.
+    let signer = env.find(locate::UBER_SIGNER).ok_or_else(|| {
+        AppError::Io(
+            "uber-apk-signer was not found (needed to sign the rebuilt APK). Run `pnpm third-party` in the repository."
+                .into(),
+        )
+    })?;
+    let (apktool, apktool_prefix) = apktool_program(env, &req.apktool_jar)?;
+
+    if req.add_network_config {
+        add_network_config(&apktool_dir)?;
+    }
+
+    let rebuilt_dir = app_dir.join(REBUILT_SUBDIR);
+    if rebuilt_dir.exists() {
+        std::fs::remove_dir_all(&rebuilt_dir)
+            .map_err(|e| AppError::Io(format!("Could not clear {}: {e}", rebuilt_dir.display())))?;
+    }
+    std::fs::create_dir_all(&rebuilt_dir)?;
+    let unsigned = rebuilt_dir.join("rebuilt.unsigned.apk");
+
+    let mut build_args = apktool_prefix.clone();
+    build_args.extend(args(["b", "-f", "-o"]));
+    build_args.push(unsigned.clone().into_os_string());
+    build_args.push(apktool_dir.clone().into_os_string());
+
+    let started = Instant::now();
+    let build_out = exec(env, &apktool, &build_args, REBUILD).await?;
+    let mut log = text(&build_out);
+    if !build_out.status.success() || !unsigned.is_file() {
+        return Err(AppError::Io(format!(
+            "{} failed ({}):\n{}",
+            display_command(&apktool, &build_args),
+            build_out.status,
+            adb::tail(&log, LOG_MAX)
+        )));
+    }
+
+    // uber-apk-signer: zipalign + sign with its embedded debug key, writing *-debugSigned.apk here.
+    let sign_args = {
+        let mut a = args(["--apks"]);
+        a.push(unsigned.clone().into_os_string());
+        a.extend(args(["--out"]));
+        a.push(rebuilt_dir.clone().into_os_string());
+        a.push("--allowResign".into());
+        a
+    };
+    let sign_out = exec(env, &signer, &sign_args, REBUILD).await?;
+    log.push('\n');
+    log.push_str(&text(&sign_out));
+    let names: Vec<String> = std::fs::read_dir(&rebuilt_dir)
+        .map_err(|e| AppError::Io(format!("Could not read {}: {e}", rebuilt_dir.display())))?
+        .flatten()
+        .filter_map(|e| e.file_name().into_string().ok())
+        .collect();
+    let signed = rebuild::signed_apk_name(&names).ok_or_else(|| {
+        AppError::Io(format!(
+            "{} did not produce a signed APK ({}):\n{}",
+            display_command(&signer, &sign_args),
+            sign_out.status,
+            adb::tail(&log, LOG_MAX)
+        ))
+    })?;
+    let apk_path = rebuilt_dir.join(&signed);
+    let size_bytes = std::fs::metadata(&apk_path).map(|m| m.len()).unwrap_or(0);
+    Ok(RebuildResult {
+        apk_path: apk_path.display().to_string(),
+        size_bytes,
+        network_config_added: req.add_network_config,
+        command: format!(
+            "{}\n{}",
+            display_command(&apktool, &build_args),
+            display_command(&signer, &sign_args)
+        ),
+        log: adb::tail(&log, LOG_MAX),
+        duration_ms: started.elapsed().as_millis() as u64,
+    })
+}
+
+/// Installs a (rebuilt) APK on the device. A debug-signed rebuild cannot replace the original
+/// without uninstalling it first, so `reinstall` runs `adb uninstall` before installing.
+pub async fn install(env: &Env, req: &InstallRequest) -> Result<String, AppError> {
+    adb::validate_serial(&req.serial)?;
+    adb::validate_package(&req.package)?;
+    let apk = locate::expand_home(req.apk_path.trim(), env.home.as_deref());
+    if !apk.is_file() {
+        return Err(AppError::validation(format!("{} does not exist", apk.display())));
+    }
+    if req.reinstall {
+        // Ignore "not installed": adb returns a message, not a non-zero exit, and we install next.
+        let _ = run_adb(
+            env,
+            args(["-s", &req.serial, "uninstall", &req.package]),
+            QUICK,
+        )
+        .await;
+    }
+    let mut a = args(["-s", &req.serial, "install", "-r", "-d"]);
+    a.push(apk.clone().into_os_string());
+    let adb_path = env.adb()?;
+    let out = exec(env, &adb_path, &a, INSTALL).await?;
+    let text = text(&out);
+    if out.status.success() && rebuild::install_succeeded(&text) {
+        return Ok("Installed. Open the app on the device to test it.".to_string());
+    }
+    if rebuild::is_signature_conflict(&text) && !req.reinstall {
+        return Err(AppError::Io(
+            "The device already has this app signed with a different key, so the rebuilt (debug-signed) APK \
+             can't replace it. Turn on \"Uninstall original first\" and install again — note that uninstalling \
+             loses the app's data on the device."
+                .into(),
+        ));
+    }
+    Err(AppError::Io(format!(
+        "adb install failed:\n{}",
+        adb::tail(text.trim(), LOG_MAX)
+    )))
 }
 
 /// Opens a folder in the file manager.

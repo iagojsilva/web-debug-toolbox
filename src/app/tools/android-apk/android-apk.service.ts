@@ -9,9 +9,19 @@ import {
   AndroidTask,
   DecompileRequest,
   DecompileResult,
+  InstallRequest,
   PullResult,
+  RebuildRequest,
+  RebuildResult,
   ToolPaths,
 } from './android-apk.models';
+
+/** A copy of `record` without `key`. */
+function omit<T>(record: Record<string, T>, key: string): Record<string, T> {
+  const next = { ...record };
+  delete next[key];
+  return next;
+}
 
 /** State of the Android APK tool. Root-provided: kept while navigating. */
 @Injectable({ providedIn: 'root' })
@@ -33,9 +43,10 @@ export class AndroidApkService {
   readonly query = signal('');
   readonly selectedPackage = signal<string | null>(null);
 
-  /** Last pull and decompile per package (`serial|package`). */
+  /** Last pull, decompile and rebuild per package (`serial|package`). */
   readonly pulls = signal<Record<string, PullResult>>({});
   readonly decompiles = signal<Record<string, DecompileResult>>({});
+  readonly rebuilds = signal<Record<string, RebuildResult>>({});
 
   readonly task = signal<AndroidTask | null>(null);
   readonly error = signal<string | null>(null);
@@ -69,6 +80,12 @@ export class AndroidApkService {
     const k = this.currentKey();
     return k ? (this.decompiles()[k] ?? null) : null;
   });
+  readonly currentRebuild = computed(() => {
+    const k = this.currentKey();
+    return k ? (this.rebuilds()[k] ?? null) : null;
+  });
+  /** Rebuilding needs an apktool decompile (jadx output cannot be rebuilt). */
+  readonly canRebuild = computed(() => this.currentDecompile()?.outputDir.endsWith('/apktool') ?? false);
   readonly busy = computed(() => this.task() !== null);
 
   private started = false;
@@ -218,11 +235,8 @@ export class AndroidApkService {
     );
     if (res) {
       this.pulls.update((p) => ({ ...p, [key]: res }));
-      this.decompiles.update((d) => {
-        const next = { ...d };
-        delete next[key];
-        return next;
-      });
+      this.decompiles.update((d) => omit(d, key));
+      this.rebuilds.update((r) => omit(r, key));
     }
     return res;
   }
@@ -238,8 +252,51 @@ export class AndroidApkService {
       apktoolJar: c.apktoolJar.trim() || null,
     };
     const res = await this.run('decompile', () => this.tauri.invoke<DecompileResult>('android_decompile', { request }));
-    if (res) this.decompiles.update((d) => ({ ...d, [key]: res }));
+    if (res) {
+      this.decompiles.update((d) => ({ ...d, [key]: res }));
+      this.rebuilds.update((r) => omit(r, key)); // a fresh decompile invalidates the previous rebuild
+    }
     return res;
+  }
+
+  /** Rebuilds the apktool output into a signed APK (optionally with the network security config). */
+  async rebuild(): Promise<RebuildResult | null> {
+    const pulled = this.currentPull();
+    const key = this.currentKey();
+    if (!pulled || !key || !this.canRebuild()) return null;
+    const c = this.config();
+    const request: RebuildRequest = {
+      appDir: pulled.appDir,
+      addNetworkConfig: c.addNetworkConfig,
+      apktoolJar: c.apktoolJar.trim() || null,
+    };
+    const res = await this.run('rebuild', () => this.tauri.invoke<RebuildResult>('android_rebuild', { request }));
+    if (res) this.rebuilds.update((r) => ({ ...r, [key]: res }));
+    return res;
+  }
+
+  /** Installs the rebuilt APK on the selected device. */
+  async install(): Promise<boolean> {
+    const serial = this.selectedSerial();
+    const pkg = this.selectedPackage();
+    const built = this.currentRebuild();
+    if (!serial || !pkg || !built || !this.deviceReady()) return false;
+    const request: InstallRequest = {
+      serial,
+      apkPath: built.apkPath,
+      package: pkg,
+      reinstall: this.config().reinstall,
+    };
+    const msg = await this.run('install', () => this.tauri.invoke<string>('android_install', { request }));
+    if (msg === null) return false;
+    this.info.set(msg);
+    return true;
+  }
+
+  /** Rebuild → install, stopping at the first failure. */
+  async rebuildAndInstall(): Promise<boolean> {
+    if (!(await this.rebuild())) return false;
+    return this.install();
   }
 
   async openInVsCode(path?: string): Promise<boolean> {

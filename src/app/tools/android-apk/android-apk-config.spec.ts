@@ -11,7 +11,14 @@ describe('android-apk config', () => {
 
   it('round-trips and drops invalid fields', () => {
     const s = memoryStorage();
-    const c = { outputDir: '~/apks', decompiler: 'apktool' as const, apktoolJar: '~/apktool.jar', showSystem: true };
+    const c = {
+      outputDir: '~/apks',
+      decompiler: 'apktool' as const,
+      apktoolJar: '~/apktool.jar',
+      showSystem: true,
+      addNetworkConfig: false,
+      reinstall: true,
+    };
     saveAndroidConfig(s, c);
     expect(loadAndroidConfig(s)).toEqual(c);
 

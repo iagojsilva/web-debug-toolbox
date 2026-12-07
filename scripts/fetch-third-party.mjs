@@ -5,7 +5,8 @@
 //   third_party/jre/             a Java runtime (Eclipse Temurin, from Adoptium) for jadx/apktool
 //   third_party/jadx/            jadx (from its GitHub release)
 //   third_party/apktool/         apktool.jar (from its GitHub release)
-//   third_party/bin/             small wrappers (adb, java, jadx, apktool) — the app looks here first
+//   third_party/uber-apk-signer/ uber-apk-signer.jar (zipalign + sign the rebuilt APK)
+//   third_party/bin/             small wrappers (adb, java, jadx, apktool, uber-apk-signer) — the app looks here first
 //
 // Usage: pnpm third-party [--force] [--only adb,jre,jadx,apktool]
 // Needs `unzip` and `tar` (present on macOS and most Linux distributions). Plain Node, no dependencies.
@@ -38,6 +39,7 @@ export function sources(platform, arch) {
     jre: `https://api.adoptium.net/v3/binary/latest/${VERSIONS.java}/ga/${adoptOs}/${adoptArch}/jre/hotspot/normal/eclipse`,
     jadx: `https://github.com/skylot/jadx/releases/download/v${VERSIONS.jadx}/jadx-${VERSIONS.jadx}.zip`,
     apktool: `https://github.com/iBotPeaches/Apktool/releases/download/v${VERSIONS.apktool}/apktool_${VERSIONS.apktool}.jar`,
+    uberApkSigner: `https://github.com/patrickfav/uber-apk-signer/releases/download/v${VERSIONS.uberApkSigner}/uber-apk-signer-${VERSIONS.uberApkSigner}.jar`,
   };
 }
 
@@ -49,6 +51,7 @@ export function wrappers(jreHomeRel) {
     java: `${head}exec "$D/${jreHomeRel}/bin/java" "$@"\n`,
     jadx: `${head}JAVA_HOME="$D/${jreHomeRel}" exec "$D/jadx/bin/jadx" "$@"\n`,
     apktool: `${head}exec "$D/${jreHomeRel}/bin/java" -jar "$D/apktool/apktool.jar" "$@"\n`,
+    'uber-apk-signer': `${head}exec "$D/${jreHomeRel}/bin/java" -jar "$D/uber-apk-signer/uber-apk-signer.jar" "$@"\n`,
   };
 }
 
@@ -124,6 +127,12 @@ async function main() {
       fresh(path.join(DIR, 'apktool'));
       await download(src.apktool, path.join(DIR, 'apktool', 'apktool.jar'));
     }
+
+    if (want('uberApkSigner') && (force || !fs.existsSync(path.join(DIR, 'uber-apk-signer', 'uber-apk-signer.jar')))) {
+      console.log(`uber-apk-signer ${VERSIONS.uberApkSigner}`);
+      fresh(path.join(DIR, 'uber-apk-signer'));
+      await download(src.uberApkSigner, path.join(DIR, 'uber-apk-signer', 'uber-apk-signer.jar'));
+    }
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -136,6 +145,7 @@ async function main() {
     java: jreRel !== null,
     jadx: jreRel !== null && fs.existsSync(path.join(DIR, 'jadx', 'bin', 'jadx')),
     apktool: jreRel !== null && fs.existsSync(path.join(DIR, 'apktool', 'apktool.jar')),
+    'uber-apk-signer': jreRel !== null && fs.existsSync(path.join(DIR, 'uber-apk-signer', 'uber-apk-signer.jar')),
   };
   console.log('\nthird_party/bin:');
   for (const [name, ok] of Object.entries(present)) {

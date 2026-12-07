@@ -262,6 +262,81 @@
           </p-panel>
         </div>
       }
+
+      @if (svc.canRebuild()) {
+        <div class="card" data-testid="rebuild-card">
+          <div class="card-head">
+            <span class="card-title"><i class="pi pi-wrench"></i> Rebuild &amp; install</span>
+          </div>
+          <p class="muted hint">
+            Rebuild the app from the apktool folder and install it on the device. Turn on the network config to make
+            the app trust your proxy's certificate, so you can intercept its HTTPS.
+          </p>
+
+          <div class="toggle-row">
+            <p-toggleswitch
+              inputId="network-config"
+              [ngModel]="svc.config().addNetworkConfig"
+              (ngModelChange)="svc.setConfig('addNetworkConfig', $event)"
+            />
+            <label for="network-config">
+              Add network security config (trust user CAs)
+              <small class="muted block">Injects res/xml and sets android:networkSecurityConfig; also defeats cert pinning.</small>
+            </label>
+          </div>
+
+          <div class="toggle-row">
+            <p-checkbox
+              inputId="reinstall"
+              [binary]="true"
+              [ngModel]="svc.config().reinstall"
+              (ngModelChange)="svc.setConfig('reinstall', $event)"
+            />
+            <label for="reinstall">
+              Uninstall original first
+              <small class="muted block">Needed because the rebuild is debug-signed. This erases the app's data on the device.</small>
+            </label>
+          </div>
+
+          <div class="actions">
+            <p-button
+              label="Rebuild & install"
+              icon="pi pi-bolt"
+              [loading]="svc.busy()"
+              [disabled]="svc.busy() || !!rebuildMissing() || !svc.deviceReady()"
+              (onClick)="svc.rebuildAndInstall()"
+              data-testid="rebuild-install"
+            />
+          </div>
+          <div class="actions">
+            <p-button label="Rebuild APK" icon="pi pi-wrench" severity="secondary" [outlined]="true" [loading]="svc.task() === 'rebuild'" [disabled]="svc.busy() || !!rebuildMissing()" (onClick)="svc.rebuild()" />
+            <p-button label="Install on device" icon="pi pi-mobile" severity="secondary" [outlined]="true" [loading]="svc.task() === 'install'" [disabled]="!svc.currentRebuild() || svc.busy() || !svc.deviceReady()" (onClick)="svc.install()" />
+          </div>
+          @if (rebuildMissing(); as missing) {
+            <small class="field-warning"><i class="pi pi-exclamation-triangle"></i> {{ missing }}</small>
+          }
+          @if (svc.task() === 'rebuild') {
+            <small class="muted">Rebuilding and signing… this can take a few minutes.</small>
+          }
+
+          @if (svc.currentRebuild(); as built) {
+            <div class="rebuilt" data-testid="rebuild-result">
+              <div class="card-head">
+                <span class="card-title"><i class="pi pi-check-circle"></i> Rebuilt{{ built.networkConfigAdded ? ' · network config added' : '' }}</span>
+                <span class="muted">{{ formatSize(built.sizeBytes) }} · {{ (built.durationMs / 1000).toFixed(1) }} s</span>
+                <span class="spacer"></span>
+                <p-button icon="pi pi-folder-open" [text]="true" size="small" severity="secondary" pTooltip="Show in folder" ariaLabel="Show in folder" (onClick)="svc.reveal(built.apkPath)" />
+                <p-button icon="pi pi-copy" [text]="true" size="small" severity="secondary" pTooltip="Copy path" ariaLabel="Copy path" (onClick)="copy(built.apkPath)" />
+              </div>
+              <div class="mono path">{{ built.apkPath }}</div>
+              <p-panel header="Log" [toggleable]="true" [collapsed]="true" toggler="header">
+                <pre class="mono log"><b>$ {{ built.command }}</b>
+{{ built.log || '(no output)' }}</pre>
+              </p-panel>
+            </div>
+          }
+        </div>
+      }
     </section>
   </div>
 </div>

@@ -669,6 +669,16 @@ android_reveal(path) -> Result<(), AppError>                   // xdg-open / ope
 - **Pull**: `pm path <package>` (base first, then the splits in the device's order), `dumpsys package` for `versionName`, then `adb pull` each into `<output_dir>/<package>/apk/` (`~` expanded; default `~/web-debug-toolbox/android`). The `.apk` files pulled before are deleted first, so splits of an older version do not mix in; nothing else in the folder is touched.
 - **Decompile** into `<app>/jadx` or `<app>/apktool`: `jadx -d <out> base.apk [feature splits]` (config splits `split_config.*` only hold resources/ABI libraries and are left out); `apktool d -f -o <out> base.apk`. A non-zero exit that still wrote output (jadx "finished with errors") is a success with `withErrors`; otherwise it is an error with the end of the output. The last 20,000 characters of output are returned as the log. Timeouts: 30 s for adb queries, 90 s for device shell commands, 20 min per pull, 60 min for decompiling.
 
+### 10.5 Rebuild, patch and install
+
+After decompiling with **apktool** (not jadx), the app can rebuild the app and put it back on the device, to intercept its HTTPS traffic:
+- **Add network security config** toggle (on by default): before rebuilding, writes `res/xml/nsc_webdebugtoolbox.xml` into the apktool folder (trust-anchors for `system` and `user` CAs, `overridePins="true"`, cleartext allowed) and sets `android:networkSecurityConfig` on `<application>` in `AndroidManifest.xml`, replacing any existing value (HTTP Toolkit's guide). This makes the app trust a user-installed proxy CA.
+- **Rebuild APK**: `apktool b -f -o <app>/rebuilt/rebuilt.unsigned.apk <app>/apktool`, then signs with uber-apk-signer (`--apks … --out <app>/rebuilt --allowResign`, embedded debug key, zipalign), giving `…-aligned-debugSigned.apk`. A non-zero apktool exit, or no signed APK, is an error with the end of the log. The `rebuilt/` folder is cleared first.
+- **Install on device**: `adb install -r -d <signed apk>`. A re-signed build cannot replace the original (different signature), so **Uninstall original first** (off by default, erases the app's data) runs `adb uninstall <package>` before installing; without it, a signature conflict returns a message pointing at that option.
+- **Rebuild & install** chains the two. `android_rebuild` / `android_install` commands; the toggle and the reinstall choice are saved in `localStorage`.
+
+Commands added: `android_rebuild(request) -> RebuildResult`, `android_install(request) -> String`. uber-apk-signer is found like the other tools (`third_party/bin` first).
+
 ### 10.4 UI
 - Left: **Devices** (refresh; USB/Wi-Fi icon, model, state tag; hint for unusable states; disconnect for Wi-Fi devices) with a folded **Wireless debugging** panel (steps, Pair: IP:port + code, Connect: IP:port, prefilled with the pairing IP). The first usable device is selected. **Apps**: filter (every word, case-insensitive), **System apps** checkbox (off), "N of M", click to select.
 - Right: the selected app, **Output folder**, **Decompiler** (jadx default / apktool, with an apktool.jar field when no `apktool` command), **Pull, decompile & open in VS Code**, and the three steps as separate buttons. Results: the pulled files (sizes, version, show in folder, copy path) and the decompile (time, "with errors", show in folder, open in VS Code, the log).

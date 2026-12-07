@@ -254,3 +254,32 @@
   word-break: break-word;
   font-size: 0.8rem;
 }
+
+.hint {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.toggle-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+
+  label {
+    cursor: pointer;
+    font-size: 0.9rem;
+  }
+
+  .block {
+    display: block;
+    margin-top: 0.1rem;
+  }
+}
+
+.rebuilt {
+  border-top: 1px solid var(--p-content-border-color);
+  padding-top: 0.6rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}

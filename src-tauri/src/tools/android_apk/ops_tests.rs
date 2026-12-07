@@ -14,6 +14,8 @@ case "$*" in
   "-s SER1 shell pm path com.missing") ;;
   "-s SER1 shell dumpsys package com.example.app") echo "    versionName=1.2.3" ;;
   "-s SER1 pull "*) printf 'APK %s' "$4" > "$5" ;;
+  "-s SER1 install -r -d "*) echo "Performing Streamed Install"; echo "Success" ;;
+  "-s SER1 uninstall "*) echo "Success" ;;
   "-s SER2 "*) echo "error: device unauthorized." >&2; exit 1 ;;
   "connect 10.0.0.9:5555") echo "failed to connect to '10.0.0.9:5555': Connection refused" ;;
   "connect "*) echo "connected to $2" ;;
@@ -33,6 +35,52 @@ exit 1
 
 /// Fails without writing anything.
 const FAKE_APKTOOL_BROKEN: &str = "#!/bin/sh\necho 'Exception: brut.androlib.AndrolibException' >&2\nexit 1\n";
+
+/// `apktool b ... -o <out> <dir>`: writes the -o target.
+const FAKE_APKTOOL_BUILD: &str = r#"#!/bin/sh
+out=""
+prev=""
+for a in "$@"; do
+  if [ "$prev" = "-o" ]; then out="$a"; fi
+  prev="$a"
+done
+echo "I: Building apk file..."
+printf 'UNSIGNED' > "$out"
+"#;
+
+/// uber-apk-signer `--apks <apk> --out <dir> ...`: writes <dir>/rebuilt.unsigned-aligned-debugSigned.apk.
+const FAKE_UBER: &str = r#"#!/bin/sh
+out=""
+prev=""
+for a in "$@"; do
+  if [ "$prev" = "--out" ]; then out="$a"; fi
+  prev="$a"
+done
+echo "Signing APKs..."
+printf 'SIGNED' > "$out/rebuilt.unsigned-aligned-debugSigned.apk"
+echo "- Verification: successful"
+"#;
+
+/// adb whose install always reports a signature conflict.
+const FAKE_ADB_SIGCONFLICT: &str = r#"#!/bin/sh
+case "$*" in
+  "-s SER1 install"*) echo "Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: Package com.example.app signatures do not match the previously installed version]" ;;
+  *) echo ok ;;
+esac
+"#;
+
+/// Creates an apktool-decompiled folder under <home>/out/<package> and returns its app_dir.
+fn apktool_folder(f: &Fixture, package: &str) -> PathBuf {
+    let app_dir = f.home.path().join("out").join(package);
+    let at = app_dir.join("apktool");
+    std::fs::create_dir_all(&at).unwrap();
+    std::fs::write(
+        at.join("AndroidManifest.xml"),
+        "<manifest xmlns:android=\"x\">\n  <application android:label=\"App\">\n  </application>\n</manifest>",
+    )
+    .unwrap();
+    app_dir
+}
 
 fn script(dir: &Path, name: &str, body: &str) {
     use std::os::unix::fs::PermissionsExt;
@@ -264,4 +312,121 @@ fn open_vscode_runs_code_with_the_folder() {
     }
     let opened = std::fs::read_to_string(&marker).unwrap();
     assert_eq!(opened.trim(), f.home.path().display().to_string());
+}
+
+#[tokio::test]
+async fn rebuilds_signs_and_injects_the_network_config() {
+    let f = fixture(&[
+        ("adb", FAKE_ADB),
+        ("apktool", FAKE_APKTOOL_BUILD),
+        ("uber-apk-signer", FAKE_UBER),
+    ]);
+    let app_dir = apktool_folder(&f, "com.example.app");
+    let req = RebuildRequest {
+        app_dir: app_dir.display().to_string(),
+        add_network_config: true,
+        apktool_jar: None,
+    };
+    let r = rebuild(&f.env, &req).await.unwrap();
+    assert!(r.apk_path.ends_with("rebuilt.unsigned-aligned-debugSigned.apk"));
+    assert!(r.network_config_added);
+    assert_eq!(std::fs::read_to_string(&r.apk_path).unwrap(), "SIGNED");
+    assert_eq!(r.size_bytes, 6);
+    assert!(r.command.contains("apktool") && r.command.contains("uber-apk-signer"));
+
+    // Network config injected into the apktool folder.
+    let at = app_dir.join("apktool");
+    let nsc = at.join("res/xml").join(format!("{}.xml", super::rebuild::NSC_RES));
+    assert!(nsc.is_file());
+    let manifest = std::fs::read_to_string(at.join("AndroidManifest.xml")).unwrap();
+    assert!(manifest.contains(&format!("@xml/{}", super::rebuild::NSC_RES)));
+}
+
+#[tokio::test]
+async fn rebuild_without_the_network_config_leaves_the_manifest_alone() {
+    let f = fixture(&[("apktool", FAKE_APKTOOL_BUILD), ("uber-apk-signer", FAKE_UBER)]);
+    let app_dir = apktool_folder(&f, "com.example.app");
+    let before = std::fs::read_to_string(app_dir.join("apktool/AndroidManifest.xml")).unwrap();
+    let req = RebuildRequest {
+        app_dir: app_dir.display().to_string(),
+        add_network_config: false,
+        apktool_jar: None,
+    };
+    let r = rebuild(&f.env, &req).await.unwrap();
+    assert!(!r.network_config_added);
+    let after = std::fs::read_to_string(app_dir.join("apktool/AndroidManifest.xml")).unwrap();
+    assert_eq!(before, after);
+    assert!(!app_dir.join("apktool/res/xml").exists());
+}
+
+#[tokio::test]
+async fn rebuild_needs_an_apktool_folder_and_a_signer() {
+    // jadx-only app (no apktool folder) is rejected before running anything.
+    let f = fixture(&[("apktool", FAKE_APKTOOL_BUILD), ("uber-apk-signer", FAKE_UBER)]);
+    let jadx_only = f.home.path().join("out/com.jadx");
+    std::fs::create_dir_all(jadx_only.join("jadx/sources")).unwrap();
+    let req = RebuildRequest {
+        app_dir: jadx_only.display().to_string(),
+        add_network_config: false,
+        apktool_jar: None,
+    };
+    assert!(rebuild(&f.env, &req)
+        .await
+        .unwrap_err()
+        .to_string()
+        .contains("apktool folder"));
+
+    // No signer installed.
+    let f2 = fixture(&[("apktool", FAKE_APKTOOL_BUILD)]);
+    let app_dir = apktool_folder(&f2, "com.example.app");
+    let req = RebuildRequest {
+        app_dir: app_dir.display().to_string(),
+        add_network_config: false,
+        apktool_jar: None,
+    };
+    let e = rebuild(&f2.env, &req).await.unwrap_err().to_string();
+    assert!(e.contains("uber-apk-signer was not found"), "{e}");
+    // It failed before building, so nothing was written.
+    assert!(!app_dir.join("rebuilt").exists());
+}
+
+#[tokio::test]
+async fn installs_a_rebuilt_apk_and_reinstalls_on_request() {
+    let f = fixture(&[("adb", FAKE_ADB)]);
+    let apk = f.home.path().join("app.apk");
+    std::fs::write(&apk, "SIGNED").unwrap();
+    let req = InstallRequest {
+        serial: "SER1".into(),
+        apk_path: apk.display().to_string(),
+        package: "com.example.app".into(),
+        reinstall: false,
+    };
+    assert!(install(&f.env, &req).await.unwrap().contains("Installed"));
+
+    let reinstall = InstallRequest { reinstall: true, ..req };
+    assert!(install(&f.env, &reinstall).await.unwrap().contains("Installed"));
+
+    // Missing file is rejected.
+    let bad = InstallRequest {
+        serial: "SER1".into(),
+        apk_path: "~/nope.apk".into(),
+        package: "com.example.app".into(),
+        reinstall: false,
+    };
+    assert!(install(&f.env, &bad).await.unwrap_err().to_string().contains("does not exist"));
+}
+
+#[tokio::test]
+async fn install_explains_a_signature_conflict() {
+    let f = fixture(&[("adb", FAKE_ADB_SIGCONFLICT)]);
+    let apk = f.home.path().join("app.apk");
+    std::fs::write(&apk, "SIGNED").unwrap();
+    let req = InstallRequest {
+        serial: "SER1".into(),
+        apk_path: apk.display().to_string(),
+        package: "com.example.app".into(),
+        reinstall: false,
+    };
+    let e = install(&f.env, &req).await.unwrap_err().to_string();
+    assert!(e.contains("Uninstall original first"), "{e}");
 }

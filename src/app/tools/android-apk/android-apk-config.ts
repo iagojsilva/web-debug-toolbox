@@ -20,6 +20,8 @@ export function loadAndroidConfig(storage: Storage | null): AndroidConfig {
     if (r['decompiler'] === 'apktool' || r['decompiler'] === 'jadx') out.decompiler = r['decompiler'];
     if (typeof r['apktoolJar'] === 'string') out.apktoolJar = r['apktoolJar'];
     if (typeof r['showSystem'] === 'boolean') out.showSystem = r['showSystem'];
+    if (typeof r['addNetworkConfig'] === 'boolean') out.addNetworkConfig = r['addNetworkConfig'];
+    if (typeof r['reinstall'] === 'boolean') out.reinstall = r['reinstall'];
     return out;
   } catch {
     return { ...DEFAULT_ANDROID_CONFIG };

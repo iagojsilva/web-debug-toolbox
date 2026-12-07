@@ -3,14 +3,15 @@ import { TauriService } from '../../core/tauri.service';
 import { memoryStorage } from '../request-repeater/repeater-persistence.spec';
 import { ANDROID_CONFIG_KEY, ANDROID_STORAGE } from './android-apk-config';
 import { device, pkg } from './android-apk.spec';
-import { DecompileResult, PullResult, ToolPaths } from './android-apk.models';
+import { DecompileResult, PullResult, RebuildResult, ToolPaths } from './android-apk.models';
 import { AndroidApkService } from './android-apk.service';
 
 const TOOLS: ToolPaths = {
   adb: '/usr/bin/adb',
-  apktool: null,
+  apktool: '/usr/bin/apktool',
   jadx: '/usr/bin/jadx',
   java: '/usr/bin/java',
+  uberApkSigner: '/usr/bin/uber-apk-signer',
   vscode: '/usr/bin/code',
   defaultOutputDir: '/home/me/web-debug-toolbox/android',
 };
@@ -31,6 +32,23 @@ const DECOMPILED: DecompileResult = {
   durationMs: 1200,
 };
 
+const DECOMPILED_APKTOOL: DecompileResult = {
+  outputDir: PULL.appDir + '/apktool',
+  command: 'apktool d …',
+  log: '',
+  withErrors: false,
+  durationMs: 2000,
+};
+
+const REBUILT: RebuildResult = {
+  apkPath: PULL.appDir + '/rebuilt/rebuilt.unsigned-aligned-debugSigned.apk',
+  sizeBytes: 5000,
+  networkConfigAdded: true,
+  command: 'apktool b …\nuber-apk-signer …',
+  log: '',
+  durationMs: 3000,
+};
+
 describe('AndroidApkService', () => {
   let svc: AndroidApkService;
   let storage: Storage;
@@ -45,6 +63,8 @@ describe('AndroidApkService', () => {
       android_packages: () => [pkg('com.example.app'), pkg('com.android.settings', true)],
       android_pull: () => PULL,
       android_decompile: () => DECOMPILED,
+      android_rebuild: () => REBUILT,
+      android_install: () => 'Installed. Open the app on the device to test it.',
       android_open_vscode: () => 'code',
       android_pair: () => 'Successfully paired to 10.0.0.5:37000',
       android_connect: () => 'connected to 10.0.0.5:41000',
@@ -158,6 +178,63 @@ describe('AndroidApkService', () => {
     expect(invoke).toHaveBeenCalledWith('android_decompile', {
       request: { appDir: PULL.appDir, decompiler: 'apktool', apktoolJar: '~/apktool.jar' },
     });
+  });
+
+  async function decompiledWithApktool(): Promise<void> {
+    await svc.init();
+    svc.selectPackage('com.example.app');
+    svc.setConfig('decompiler', 'apktool');
+    await svc.pull();
+    responses['android_decompile'] = () => DECOMPILED_APKTOOL;
+    await svc.decompile();
+  }
+
+  it('can only rebuild after an apktool decompile', async () => {
+    await svc.init();
+    svc.selectPackage('com.example.app');
+    await svc.pull();
+    await svc.decompile(); // jadx
+    expect(svc.canRebuild()).toBeFalse();
+    expect(await svc.rebuild()).toBeNull();
+
+    responses['android_decompile'] = () => DECOMPILED_APKTOOL;
+    svc.setConfig('decompiler', 'apktool');
+    await svc.decompile();
+    expect(svc.canRebuild()).toBeTrue();
+  });
+
+  it('rebuilds with the network config and installs, chaining the two', async () => {
+    await decompiledWithApktool();
+    svc.setConfig('addNetworkConfig', true);
+    svc.setConfig('reinstall', true);
+    expect(await svc.rebuildAndInstall()).toBeTrue();
+
+    expect(invoke).toHaveBeenCalledWith('android_rebuild', {
+      request: { appDir: PULL.appDir, addNetworkConfig: true, apktoolJar: null },
+    });
+    expect(invoke).toHaveBeenCalledWith('android_install', {
+      request: { serial: 'R58', apkPath: REBUILT.apkPath, package: 'com.example.app', reinstall: true },
+    });
+    expect(svc.currentRebuild()).toEqual(REBUILT);
+    expect(svc.info()).toContain('Installed');
+  });
+
+  it('a new decompile forgets the previous rebuild', async () => {
+    await decompiledWithApktool();
+    await svc.rebuild();
+    expect(svc.currentRebuild()).toEqual(REBUILT);
+    await svc.decompile();
+    expect(svc.currentRebuild()).toBeNull();
+  });
+
+  it('surfaces an install error and does not chain', async () => {
+    await decompiledWithApktool();
+    responses['android_install'] = () => {
+      throw { kind: 'io', message: 'Turn on "Uninstall original first"' };
+    };
+    expect(await svc.rebuildAndInstall()).toBeFalse();
+    expect(svc.error()).toContain('Uninstall original first');
+    expect(svc.currentRebuild()).toEqual(REBUILT);
   });
 
   it('pairs, then connects and selects the wireless device', async () => {

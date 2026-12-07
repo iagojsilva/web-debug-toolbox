@@ -54,6 +54,8 @@ pub fn run() {
             tools::android_apk::android_packages,
             tools::android_apk::android_pull,
             tools::android_apk::android_decompile,
+            tools::android_apk::android_rebuild,
+            tools::android_apk::android_install,
             tools::android_apk::android_open_vscode,
             tools::android_apk::android_reveal,
             // @commands-end

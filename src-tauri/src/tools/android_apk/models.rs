@@ -10,6 +10,8 @@ pub struct ToolPaths {
     pub apktool: Option<String>,
     pub jadx: Option<String>,
     pub java: Option<String>,
+    /// uber-apk-signer: zipaligns and signs the rebuilt APK.
+    pub uber_apk_signer: Option<String>,
     pub vscode: Option<String>,
     /// Suggested folder for pulled apps (`~/web-debug-toolbox/android`).
     pub default_output_dir: Option<String>,
@@ -60,6 +62,45 @@ pub struct PullResult {
     pub apk_dir: String,
     pub version_name: Option<String>,
     pub files: Vec<PulledFile>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RebuildRequest {
+    /// The `appDir` of a [`PullResult`] (its `apktool/` folder is rebuilt).
+    pub app_dir: String,
+    /// Inject a network security config that trusts user-installed CAs, so the app can be
+    /// intercepted with a proxy like Burp.
+    #[serde(default)]
+    pub add_network_config: bool,
+    #[serde(default)]
+    pub apktool_jar: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RebuildResult {
+    /// The signed APK ready to install.
+    pub apk_path: String,
+    pub size_bytes: u64,
+    /// Whether the network security config was added.
+    pub network_config_added: bool,
+    /// The commands that ran, for the log.
+    pub command: String,
+    pub log: String,
+    pub duration_ms: u64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallRequest {
+    pub serial: String,
+    pub apk_path: String,
+    pub package: String,
+    /// Uninstall the installed app first (needed because the rebuild is signed with a debug key, so
+    /// its signature differs from the original). Loses the app's data on the device.
+    #[serde(default)]
+    pub reinstall: bool,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]

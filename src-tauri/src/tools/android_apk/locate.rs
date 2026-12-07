@@ -16,6 +16,7 @@ pub const ADB: &[&str] = &["adb"];
 pub const APKTOOL: &[&str] = &["apktool"];
 pub const JADX: &[&str] = &["jadx"];
 pub const JAVA: &[&str] = &["java"];
+pub const UBER_SIGNER: &[&str] = &["uber-apk-signer"];
 pub const VSCODE: &[&str] = &["code", "codium", "code-insiders"];
 
 /// The folders searched, in order: `PATH`, then the usual install folders (duplicates removed).

@@ -5,6 +5,7 @@ export interface ToolPaths {
   apktool: string | null;
   jadx: string | null;
   java: string | null;
+  uberApkSigner: string | null;
   vscode: string | null;
   defaultOutputDir: string | null;
 }
@@ -58,6 +59,28 @@ export interface DecompileResult {
   durationMs: number;
 }
 
+export interface RebuildRequest {
+  appDir: string;
+  addNetworkConfig: boolean;
+  apktoolJar: string | null;
+}
+
+export interface RebuildResult {
+  apkPath: string;
+  sizeBytes: number;
+  networkConfigAdded: boolean;
+  command: string;
+  log: string;
+  durationMs: number;
+}
+
+export interface InstallRequest {
+  serial: string;
+  apkPath: string;
+  package: string;
+  reinstall: boolean;
+}
+
 /** What the tool remembers between runs (localStorage). */
 export interface AndroidConfig {
   /** Empty = the backend's default (`~/web-debug-toolbox/android`). */
@@ -66,6 +89,10 @@ export interface AndroidConfig {
   /** Used with `java -jar` when there is no `apktool` command. */
   apktoolJar: string;
   showSystem: boolean;
+  /** Inject a network security config (trust user CAs) when rebuilding, for proxy interception. */
+  addNetworkConfig: boolean;
+  /** Uninstall the app before installing a rebuild (needed because the debug signature differs). */
+  reinstall: boolean;
 }
 
 export const DEFAULT_ANDROID_CONFIG: AndroidConfig = {
@@ -73,7 +100,9 @@ export const DEFAULT_ANDROID_CONFIG: AndroidConfig = {
   decompiler: 'jadx',
   apktoolJar: '',
   showSystem: false,
+  addNetworkConfig: true,
+  reinstall: false,
 };
 
 /** The long-running step in progress, shown on its button. */
-export type AndroidTask = 'pull' | 'decompile' | 'open' | 'pair' | 'connect';
+export type AndroidTask = 'pull' | 'decompile' | 'rebuild' | 'install' | 'open' | 'pair' | 'connect';

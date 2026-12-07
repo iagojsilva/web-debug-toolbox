@@ -6,9 +6,13 @@ pub mod adb;
 pub mod locate;
 pub mod models;
 pub mod ops;
+pub mod rebuild;
 
 use crate::error::AppError;
-use models::{AdbDevice, AndroidPackage, DecompileRequest, DecompileResult, PullResult, ToolPaths};
+use models::{
+    AdbDevice, AndroidPackage, DecompileRequest, DecompileResult, InstallRequest, PullResult,
+    RebuildRequest, RebuildResult, ToolPaths,
+};
 use ops::Env;
 
 /// Where adb, apktool, jadx, java and VS Code were found.
@@ -50,6 +54,16 @@ pub async fn android_pull(serial: String, package: String, output_dir: String) -
 #[tauri::command]
 pub async fn android_decompile(request: DecompileRequest) -> Result<DecompileResult, AppError> {
     ops::decompile(&Env::current(), &request).await
+}
+
+#[tauri::command]
+pub async fn android_rebuild(request: RebuildRequest) -> Result<RebuildResult, AppError> {
+    ops::rebuild(&Env::current(), &request).await
+}
+
+#[tauri::command]
+pub async fn android_install(request: InstallRequest) -> Result<String, AppError> {
+    ops::install(&Env::current(), &request).await
 }
 
 #[tauri::command]
