@@ -510,17 +510,22 @@ pub async fn rebuild(env: &Env, req: &RebuildRequest) -> Result<RebuildResult, A
             .map_err(|e| AppError::Io(format!("Could not clear {}: {e}", rebuilt_dir.display())))?;
     }
     std::fs::create_dir_all(&rebuilt_dir)?;
-    let unsigned = rebuilt_dir.join("rebuilt.unsigned.apk");
+    // Put the patched base and the app's original splits in one folder, so uber-apk-signer signs
+    // them all with the same debug key. A split app must be installed with its splits, and every
+    // part must share one signature.
+    let unsigned_dir = rebuilt_dir.join("unsigned");
+    std::fs::create_dir_all(&unsigned_dir)?;
+    let unsigned_base = unsigned_dir.join("base.apk");
 
     let mut build_args = apktool_prefix.clone();
     build_args.extend(args(["b", "-f", "-o"]));
-    build_args.push(unsigned.clone().into_os_string());
+    build_args.push(unsigned_base.clone().into_os_string());
     build_args.push(apktool_dir.clone().into_os_string());
 
     let started = Instant::now();
     let build_out = exec(env, &apktool, &build_args, REBUILD).await?;
     let mut log = text(&build_out);
-    if !build_out.status.success() || !unsigned.is_file() {
+    if !build_out.status.success() || !unsigned_base.is_file() {
         return Err(AppError::Io(format!(
             "{} failed ({}):\n{}",
             display_command(&apktool, &build_args),
@@ -528,11 +533,23 @@ pub async fn rebuild(env: &Env, req: &RebuildRequest) -> Result<RebuildResult, A
             adb::tail(&log, LOG_MAX)
         )));
     }
+    // Copy the pulled splits (everything but base.apk) next to the rebuilt base to be re-signed.
+    let mut had_splits = false;
+    if let Ok(apks) = local_apks(&app_dir) {
+        for apk in &apks {
+            let name = apk.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            if name != "base.apk" {
+                std::fs::copy(apk, unsigned_dir.join(&name))
+                    .map_err(|e| AppError::Io(format!("Could not copy {name}: {e}")))?;
+                had_splits = true;
+            }
+        }
+    }
 
-    // uber-apk-signer: zipalign + sign with its embedded debug key, writing *-debugSigned.apk here.
+    // uber-apk-signer: zipalign + sign every APK in the folder with its embedded debug key.
     let sign_args = {
         let mut a = args(["--apks"]);
-        a.push(unsigned.clone().into_os_string());
+        a.push(unsigned_dir.clone().into_os_string());
         a.extend(args(["--out"]));
         a.push(rebuilt_dir.clone().into_os_string());
         a.push("--allowResign".into());
@@ -546,7 +563,8 @@ pub async fn rebuild(env: &Env, req: &RebuildRequest) -> Result<RebuildResult, A
         .flatten()
         .filter_map(|e| e.file_name().into_string().ok())
         .collect();
-    let signed = rebuild::signed_apk_name(&names).ok_or_else(|| {
+    let (base, splits) = rebuild::classify_signed(&names);
+    let base = base.ok_or_else(|| {
         AppError::Io(format!(
             "{} did not produce a signed APK ({}):\n{}",
             display_command(&signer, &sign_args),
@@ -554,10 +572,15 @@ pub async fn rebuild(env: &Env, req: &RebuildRequest) -> Result<RebuildResult, A
             adb::tail(&log, LOG_MAX)
         ))
     })?;
-    let apk_path = rebuilt_dir.join(&signed);
+    let apk_path = rebuilt_dir.join(&base);
     let size_bytes = std::fs::metadata(&apk_path).map(|m| m.len()).unwrap_or(0);
+    let _ = had_splits;
     Ok(RebuildResult {
         apk_path: apk_path.display().to_string(),
+        split_apks: splits
+            .iter()
+            .map(|s| rebuilt_dir.join(s).display().to_string())
+            .collect(),
         size_bytes,
         network_config_added: req.add_network_config,
         command: format!(
@@ -575,9 +598,15 @@ pub async fn rebuild(env: &Env, req: &RebuildRequest) -> Result<RebuildResult, A
 pub async fn install(env: &Env, req: &InstallRequest) -> Result<String, AppError> {
     adb::validate_serial(&req.serial)?;
     adb::validate_package(&req.package)?;
-    let apk = locate::expand_home(req.apk_path.trim(), env.home.as_deref());
-    if !apk.is_file() {
-        return Err(AppError::validation(format!("{} does not exist", apk.display())));
+    // The base APK, then the splits: all must exist and share the base's folder.
+    let mut apks = vec![locate::expand_home(req.apk_path.trim(), env.home.as_deref())];
+    for s in &req.split_apks {
+        apks.push(locate::expand_home(s.trim(), env.home.as_deref()));
+    }
+    for apk in &apks {
+        if !apk.is_file() {
+            return Err(AppError::validation(format!("{} does not exist", apk.display())));
+        }
     }
     if req.reinstall {
         // Ignore "not installed": adb returns a message, not a non-zero exit, and we install next.
@@ -588,8 +617,13 @@ pub async fn install(env: &Env, req: &InstallRequest) -> Result<String, AppError
         )
         .await;
     }
-    let mut a = args(["-s", &req.serial, "install", "-r", "-d"]);
-    a.push(apk.clone().into_os_string());
+    // A split app must be installed with its splits (install-multiple), or Android refuses with
+    // INSTALL_FAILED_MISSING_SPLIT.
+    let mut a = args(["-s", &req.serial]);
+    a.extend(args([if apks.len() > 1 { "install-multiple" } else { "install" }, "-r", "-d"]));
+    for apk in &apks {
+        a.push(apk.clone().into_os_string());
+    }
     let adb_path = env.adb()?;
     let out = exec(env, &adb_path, &a, INSTALL).await?;
     let text = text(&out);
@@ -601,6 +635,13 @@ pub async fn install(env: &Env, req: &InstallRequest) -> Result<String, AppError
             "The device already has this app signed with a different key, so the rebuilt (debug-signed) APK \
              can't replace it. Turn on \"Uninstall original first\" and install again — note that uninstalling \
              loses the app's data on the device."
+                .into(),
+        ));
+    }
+    if rebuild::is_missing_split(&text) {
+        return Err(AppError::Io(
+            "Android reported a missing split. Pull the app again so all its APKs are up to date, rebuild, \
+             then install."
                 .into(),
         ));
     }

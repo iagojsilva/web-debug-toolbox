@@ -67,6 +67,7 @@ export interface RebuildRequest {
 
 export interface RebuildResult {
   apkPath: string;
+  splitApks: string[];
   sizeBytes: number;
   networkConfigAdded: boolean;
   command: string;
@@ -77,6 +78,7 @@ export interface RebuildResult {
 export interface InstallRequest {
   serial: string;
   apkPath: string;
+  splitApks: string[];
   package: string;
   reinstall: boolean;
 }
@@ -97,7 +99,7 @@ export interface AndroidConfig {
 
 export const DEFAULT_ANDROID_CONFIG: AndroidConfig = {
   outputDir: '',
-  decompiler: 'jadx',
+  decompiler: 'apktool',
   apktoolJar: '',
   showSystem: false,
   addNetworkConfig: true,

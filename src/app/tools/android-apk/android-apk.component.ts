@@ -61,8 +61,8 @@ export class AndroidApkComponent implements OnInit {
 
   readonly toolStatus = TOOL_STATUS;
   readonly decompilerOptions: { label: string; value: Decompiler; hint: string }[] = [
-    { label: 'jadx (Java)', value: 'jadx', hint: 'Java sources: the easiest to read' },
     { label: 'apktool (smali)', value: 'apktool', hint: 'Smali + decoded resources and AndroidManifest.xml; can be rebuilt' },
+    { label: 'jadx (Java)', value: 'jadx', hint: 'Java sources: the easiest to read, but cannot be rebuilt' },
   ];
   readonly formatSize = formatSize;
   readonly deviceLabel = deviceLabel;

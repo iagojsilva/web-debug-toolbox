@@ -78,14 +78,27 @@ pub fn patch_manifest(manifest: &str) -> Result<String, AppError> {
     ))
 }
 
-/// uber-apk-signer names its output `<base>-aligned-debugSigned.apk` (older builds dropped the
-/// `-aligned`). Picks the signed APK from the files written next to the unsigned one.
-pub fn signed_apk_name(names: &[String]) -> Option<String> {
-    names
-        .iter()
-        .find(|n| n.ends_with("-aligned-debugSigned.apk"))
-        .or_else(|| names.iter().find(|n| n.ends_with("-debugSigned.apk")))
-        .cloned()
+/// uber-apk-signer names its output `<stem>-aligned-debugSigned.apk` (older builds dropped the
+/// `-aligned`). The stem of a signed APK file name, or `None` if it isn't one.
+pub fn signed_stem(name: &str) -> Option<&str> {
+    name.strip_suffix("-aligned-debugSigned.apk")
+        .or_else(|| name.strip_suffix("-debugSigned.apk"))
+}
+
+/// Splits the signed APK file names into the base (`base.apk` → `base-…debugSigned.apk`) and the
+/// splits, so a split app can be installed with install-multiple. Names are sorted.
+pub fn classify_signed(names: &[String]) -> (Option<String>, Vec<String>) {
+    let mut base = None;
+    let mut splits = Vec::new();
+    for n in names {
+        match signed_stem(n) {
+            Some("base") => base = Some(n.clone()),
+            Some(_) => splits.push(n.clone()),
+            None => {}
+        }
+    }
+    splits.sort();
+    (base, splits)
 }
 
 /// INSTALL_FAILED_UPDATE_INCOMPATIBLE / signature-mismatch: the device already has the app signed
@@ -96,6 +109,12 @@ pub fn is_signature_conflict(adb_output: &str) -> bool {
         || o.contains("signatures do not match")
         || o.contains("INCONSISTENT_CERTIFICATES")
         || o.contains("INSTALL_FAILED_VERSION_DOWNGRADE")
+}
+
+/// INSTALL_FAILED_MISSING_SPLIT: a split app was installed without all its splits. Should not
+/// happen now that install uses install-multiple, but kept for a clear message if it does.
+pub fn is_missing_split(adb_output: &str) -> bool {
+    adb_output.contains("INSTALL_FAILED_MISSING_SPLIT")
 }
 
 /// `adb install` prints "Success" on success and otherwise a `Failure [REASON]` or `Error:` line.

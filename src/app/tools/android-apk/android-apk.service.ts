@@ -284,6 +284,7 @@ export class AndroidApkService {
     const request: InstallRequest = {
       serial,
       apkPath: built.apkPath,
+      splitApks: built.splitApks,
       package: pkg,
       reinstall: this.config().reinstall,
     };

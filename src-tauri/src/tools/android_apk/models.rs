@@ -80,8 +80,11 @@ pub struct RebuildRequest {
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct RebuildResult {
-    /// The signed APK ready to install.
+    /// The signed base APK ready to install.
     pub apk_path: String,
+    /// The app's splits, re-signed with the same debug key. A split app must be installed with
+    /// these too (install-multiple), or Android refuses with INSTALL_FAILED_MISSING_SPLIT.
+    pub split_apks: Vec<String>,
     pub size_bytes: u64,
     /// Whether the network security config was added.
     pub network_config_added: bool,
@@ -96,6 +99,9 @@ pub struct RebuildResult {
 pub struct InstallRequest {
     pub serial: String,
     pub apk_path: String,
+    /// The re-signed splits (install-multiple with the base when non-empty).
+    #[serde(default)]
+    pub split_apks: Vec<String>,
     pub package: String,
     /// Uninstall the installed app first (needed because the rebuild is signed with a debug key, so
     /// its signature differs from the original). Loses the app's data on the device.

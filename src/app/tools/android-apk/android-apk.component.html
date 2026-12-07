@@ -329,6 +329,9 @@
                 <p-button icon="pi pi-copy" [text]="true" size="small" severity="secondary" pTooltip="Copy path" ariaLabel="Copy path" (onClick)="copy(built.apkPath)" />
               </div>
               <div class="mono path">{{ built.apkPath }}</div>
+              @if (built.splitApks.length) {
+                <small class="muted">Split app: installs with {{ built.splitApks.length }} re-signed split{{ built.splitApks.length === 1 ? '' : 's' }} (install-multiple).</small>
+              }
               <p-panel header="Log" [toggleable]="true" [collapsed]="true" toggler="header">
                 <pre class="mono log"><b>$ {{ built.command }}</b>
 {{ built.log || '(no output)' }}</pre>

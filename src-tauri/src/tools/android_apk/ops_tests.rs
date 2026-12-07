@@ -15,6 +15,7 @@ case "$*" in
   "-s SER1 shell dumpsys package com.example.app") echo "    versionName=1.2.3" ;;
   "-s SER1 pull "*) printf 'APK %s' "$4" > "$5" ;;
   "-s SER1 install -r -d "*) echo "Performing Streamed Install"; echo "Success" ;;
+  "-s SER1 install-multiple -r -d "*) echo "Performing Streamed Install"; echo "Success" ;;
   "-s SER1 uninstall "*) echo "Success" ;;
   "-s SER2 "*) echo "error: device unauthorized." >&2; exit 1 ;;
   "connect 10.0.0.9:5555") echo "failed to connect to '10.0.0.9:5555': Connection refused" ;;
@@ -48,16 +49,24 @@ echo "I: Building apk file..."
 printf 'UNSIGNED' > "$out"
 "#;
 
-/// uber-apk-signer `--apks <apk> --out <dir> ...`: writes <dir>/rebuilt.unsigned-aligned-debugSigned.apk.
+/// uber-apk-signer `--apks <folder> --out <dir> ...`: signs every .apk in the input folder, writing
+/// <stem>-aligned-debugSigned.apk into the out dir.
 const FAKE_UBER: &str = r#"#!/bin/sh
+in=""
 out=""
 prev=""
 for a in "$@"; do
+  if [ "$prev" = "--apks" ]; then in="$a"; fi
   if [ "$prev" = "--out" ]; then out="$a"; fi
   prev="$a"
 done
 echo "Signing APKs..."
-printf 'SIGNED' > "$out/rebuilt.unsigned-aligned-debugSigned.apk"
+for f in "$in"/*.apk; do
+  [ -e "$f" ] || continue
+  b="${f##*/}"
+  b="${b%.apk}"
+  printf 'SIGNED' > "$out/$b-aligned-debugSigned.apk"
+done
 echo "- Verification: successful"
 "#;
 
@@ -314,24 +323,51 @@ fn open_vscode_runs_code_with_the_folder() {
     assert_eq!(opened.trim(), f.home.path().display().to_string());
 }
 
+/// Adds a pulled apk/ folder (base + splits) next to the apktool folder.
+fn with_pulled_splits(app_dir: &Path, splits: &[&str]) {
+    let apk = app_dir.join("apk");
+    std::fs::create_dir_all(&apk).unwrap();
+    std::fs::write(apk.join("base.apk"), "ORIG_BASE").unwrap();
+    for s in splits {
+        std::fs::write(apk.join(s), "ORIG_SPLIT").unwrap();
+    }
+}
+
 #[tokio::test]
-async fn rebuilds_signs_and_injects_the_network_config() {
+async fn rebuilds_signs_base_and_splits_and_injects_the_network_config() {
     let f = fixture(&[
         ("adb", FAKE_ADB),
         ("apktool", FAKE_APKTOOL_BUILD),
         ("uber-apk-signer", FAKE_UBER),
     ]);
     let app_dir = apktool_folder(&f, "com.example.app");
+    with_pulled_splits(&app_dir, &["split_config.arm64_v8a.apk", "split_config.xxhdpi.apk"]);
     let req = RebuildRequest {
         app_dir: app_dir.display().to_string(),
         add_network_config: true,
         apktool_jar: None,
     };
     let r = rebuild(&f.env, &req).await.unwrap();
-    assert!(r.apk_path.ends_with("rebuilt.unsigned-aligned-debugSigned.apk"));
+    assert!(r.apk_path.ends_with("base-aligned-debugSigned.apk"));
     assert!(r.network_config_added);
     assert_eq!(std::fs::read_to_string(&r.apk_path).unwrap(), "SIGNED");
-    assert_eq!(r.size_bytes, 6);
+
+    // Both splits were re-signed into the rebuilt folder.
+    let split_names: Vec<String> = r
+        .split_apks
+        .iter()
+        .map(|p| Path::new(p).file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        split_names,
+        [
+            "split_config.arm64_v8a-aligned-debugSigned.apk",
+            "split_config.xxhdpi-aligned-debugSigned.apk"
+        ]
+    );
+    for p in &r.split_apks {
+        assert!(Path::new(p).is_file());
+    }
     assert!(r.command.contains("apktool") && r.command.contains("uber-apk-signer"));
 
     // Network config injected into the apktool folder.
@@ -340,6 +376,21 @@ async fn rebuilds_signs_and_injects_the_network_config() {
     assert!(nsc.is_file());
     let manifest = std::fs::read_to_string(at.join("AndroidManifest.xml")).unwrap();
     assert!(manifest.contains(&format!("@xml/{}", super::rebuild::NSC_RES)));
+}
+
+#[tokio::test]
+async fn rebuilds_a_single_apk_app_with_no_splits() {
+    let f = fixture(&[("apktool", FAKE_APKTOOL_BUILD), ("uber-apk-signer", FAKE_UBER)]);
+    let app_dir = apktool_folder(&f, "com.single.app");
+    with_pulled_splits(&app_dir, &[]); // base.apk only
+    let req = RebuildRequest {
+        app_dir: app_dir.display().to_string(),
+        add_network_config: false,
+        apktool_jar: None,
+    };
+    let r = rebuild(&f.env, &req).await.unwrap();
+    assert!(r.apk_path.ends_with("base-aligned-debugSigned.apk"));
+    assert!(r.split_apks.is_empty());
 }
 
 #[tokio::test]
@@ -398,6 +449,7 @@ async fn installs_a_rebuilt_apk_and_reinstalls_on_request() {
     let req = InstallRequest {
         serial: "SER1".into(),
         apk_path: apk.display().to_string(),
+        split_apks: vec![],
         package: "com.example.app".into(),
         reinstall: false,
     };
@@ -410,8 +462,33 @@ async fn installs_a_rebuilt_apk_and_reinstalls_on_request() {
     let bad = InstallRequest {
         serial: "SER1".into(),
         apk_path: "~/nope.apk".into(),
+        split_apks: vec![],
         package: "com.example.app".into(),
         reinstall: false,
+    };
+    assert!(install(&f.env, &bad).await.unwrap_err().to_string().contains("does not exist"));
+}
+
+#[tokio::test]
+async fn installs_a_split_app_with_install_multiple() {
+    let f = fixture(&[("adb", FAKE_ADB)]);
+    let base = f.home.path().join("base.apk");
+    let split = f.home.path().join("split_config.arm64_v8a.apk");
+    std::fs::write(&base, "SIGNED").unwrap();
+    std::fs::write(&split, "SIGNED").unwrap();
+    let req = InstallRequest {
+        serial: "SER1".into(),
+        apk_path: base.display().to_string(),
+        split_apks: vec![split.display().to_string()],
+        package: "com.example.app".into(),
+        reinstall: true,
+    };
+    assert!(install(&f.env, &req).await.unwrap().contains("Installed"));
+
+    // A missing split is rejected before adb runs.
+    let bad = InstallRequest {
+        split_apks: vec!["~/missing_split.apk".into()],
+        ..req
     };
     assert!(install(&f.env, &bad).await.unwrap_err().to_string().contains("does not exist"));
 }
@@ -424,6 +501,7 @@ async fn install_explains_a_signature_conflict() {
     let req = InstallRequest {
         serial: "SER1".into(),
         apk_path: apk.display().to_string(),
+        split_apks: vec![],
         package: "com.example.app".into(),
         reinstall: false,
     };

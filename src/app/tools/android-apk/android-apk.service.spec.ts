@@ -41,7 +41,8 @@ const DECOMPILED_APKTOOL: DecompileResult = {
 };
 
 const REBUILT: RebuildResult = {
-  apkPath: PULL.appDir + '/rebuilt/rebuilt.unsigned-aligned-debugSigned.apk',
+  apkPath: PULL.appDir + '/rebuilt/base-aligned-debugSigned.apk',
+  splitApks: [PULL.appDir + '/rebuilt/split_config.arm64_v8a-aligned-debugSigned.apk'],
   sizeBytes: 5000,
   networkConfigAdded: true,
   command: 'apktool b …\nuber-apk-signer …',
@@ -131,6 +132,7 @@ describe('AndroidApkService', () => {
     await svc.init();
     svc.selectPackage('com.example.app');
     svc.setConfig('outputDir', '~/apks');
+    svc.setConfig('decompiler', 'jadx');
     expect(await svc.pullDecompileOpen()).toBeTrue();
 
     expect(invoke).toHaveBeenCalledWith('android_pull', { serial: 'R58', package: 'com.example.app', outputDir: '~/apks' });
@@ -192,6 +194,7 @@ describe('AndroidApkService', () => {
   it('can only rebuild after an apktool decompile', async () => {
     await svc.init();
     svc.selectPackage('com.example.app');
+    svc.setConfig('decompiler', 'jadx');
     await svc.pull();
     await svc.decompile(); // jadx
     expect(svc.canRebuild()).toBeFalse();
@@ -213,7 +216,13 @@ describe('AndroidApkService', () => {
       request: { appDir: PULL.appDir, addNetworkConfig: true, apktoolJar: null },
     });
     expect(invoke).toHaveBeenCalledWith('android_install', {
-      request: { serial: 'R58', apkPath: REBUILT.apkPath, package: 'com.example.app', reinstall: true },
+      request: {
+        serial: 'R58',
+        apkPath: REBUILT.apkPath,
+        splitApks: REBUILT.splitApks,
+        package: 'com.example.app',
+        reinstall: true,
+      },
     });
     expect(svc.currentRebuild()).toEqual(REBUILT);
     expect(svc.info()).toContain('Installed');

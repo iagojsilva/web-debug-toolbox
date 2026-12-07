@@ -47,22 +47,33 @@ fn errors_without_an_application_element() {
 }
 
 #[test]
-fn picks_the_signed_apk_name() {
+fn classifies_the_signed_base_and_splits() {
     let names = vec![
-        "rebuilt.unsigned.apk".to_string(),
-        "rebuilt.unsigned-aligned-debugSigned.apk".to_string(),
-        "rebuilt.unsigned-aligned-debugSigned.apk.idsig".to_string(),
+        "base.apk".to_string(),
+        "base-aligned-debugSigned.apk".to_string(),
+        "base-aligned-debugSigned.apk.idsig".to_string(),
+        "split_config.xxhdpi-aligned-debugSigned.apk".to_string(),
+        "split_config.arm64_v8a-aligned-debugSigned.apk".to_string(),
     ];
+    let (base, splits) = classify_signed(&names);
+    assert_eq!(base.as_deref(), Some("base-aligned-debugSigned.apk"));
     assert_eq!(
-        signed_apk_name(&names).as_deref(),
-        Some("rebuilt.unsigned-aligned-debugSigned.apk")
+        splits,
+        [
+            "split_config.arm64_v8a-aligned-debugSigned.apk",
+            "split_config.xxhdpi-aligned-debugSigned.apk"
+        ]
     );
-    // Older naming without -aligned.
-    assert_eq!(
-        signed_apk_name(&["x-debugSigned.apk".to_string()]).as_deref(),
-        Some("x-debugSigned.apk")
-    );
-    assert_eq!(signed_apk_name(&["x.unsigned.apk".to_string()]), None);
+}
+
+#[test]
+fn classifies_a_single_apk_app_and_older_naming() {
+    let (base, splits) = classify_signed(&["base-debugSigned.apk".to_string(), "base.apk".to_string()]);
+    assert_eq!(base.as_deref(), Some("base-debugSigned.apk"));
+    assert!(splits.is_empty());
+    assert_eq!(classify_signed(&["base.unsigned.apk".to_string()]), (None, vec![]));
+    assert_eq!(signed_stem("base-aligned-debugSigned.apk"), Some("base"));
+    assert_eq!(signed_stem("base.apk"), None);
 }
 
 #[test]
