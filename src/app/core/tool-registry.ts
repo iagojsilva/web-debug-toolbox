@@ -27,5 +27,14 @@ export const TOOLS: ToolDefinition[] = [
     keywords: ['swap', 'idor', 'authorization', 'session', 'cookie', 'compare', 'access control'],
     loadComponent: () => import('../tools/swapper/swapper.component').then((m) => m.SwapperComponent),
   },
+  {
+    id: 'android-apk',
+    name: 'Android APKs',
+    description: 'Connect to an Android device with adb, pull an app\'s APKs, decompile them and open the code in VS Code',
+    icon: 'pi pi-android',
+    keywords: ['android', 'apk', 'adb', 'decompile', 'apktool', 'jadx', 'mobile', 'reverse', 'vscode'],
+    loadComponent: () =>
+      import('../tools/android-apk/android-apk.component').then((m) => m.AndroidApkComponent),
+  },
   // @tool-registry-end  (scaffold script inserts above this line)
 ];

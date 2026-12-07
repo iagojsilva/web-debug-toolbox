@@ -14,6 +14,7 @@ Tools run with native access to the computer through a Rust backend, not the bro
 - Tool #1: the **Request Repeater**.
 - Tool #2: the **Proxy**, an intercepting HTTP(S) proxy for the browser (§8).
 - Tool #3: the **Swapper**, which repeats a request with values taken from another one (§9).
+- Tool #4: **Android APKs**, which pulls an app from an Android device over adb and decompiles it (§10).
 - A **scaffold script** that creates new tools.
 - **Automated tests**, run with `cargo test` and `pnpm test`.
 
@@ -639,7 +640,42 @@ More than two slots, editing a slot's request by hand, importing a slot from cUR
 
 ---
 
-## 10. Testing Requirements (Definition of Done)
+## 10. Tool #4 — Android APKs
+
+### 10.1 Purpose
+Get an Android app's code onto the computer to read it: connect to a device with adb (USB or Wi-Fi pairing), list its installed apps, copy an app's APKs (base + splits) to a folder, decompile them with **jadx** (Java) or **apktool** (smali + decoded resources), and open the result in VS Code. It replaces the old `apk-debug-tools` Makefile flow (`apktool d`, then edit).
+
+### 10.2 External programs
+Looked up on `PATH` and then in the usual install folders, because an app started from the desktop gets a short `PATH`: `$ANDROID_HOME/platform-tools`, `$ANDROID_SDK_ROOT/platform-tools`, `~/Android/Sdk/platform-tools`, `~/Library/Android/sdk/platform-tools`, `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`, `/bin`, `/snap/bin`, `/usr/share/code/bin` and VS Code's macOS `bin` folder. The same list is the `PATH` of every program run.
+- `adb` (required), `jadx`, `apktool` (or an `apktool.jar` path run with `java -jar`), `code`/`codium`/`code-insiders`. On macOS without `code`, `open -a "Visual Studio Code"` is used.
+- The page shows a tag per program (found, with its path as tooltip, or missing, with an install hint).
+
+### 10.3 Commands (`tools/android_apk`)
+```rust
+android_tools() -> ToolPaths                                   // adb, apktool, jadx, java, vscode, defaultOutputDir
+android_devices() -> Result<Vec<AdbDevice>, AppError>          // adb devices -l
+android_pair(address, code) -> Result<String, AppError>        // adb pair IP:port code
+android_connect(address) -> Result<String, AppError>           // adb connect IP:port
+android_disconnect(serial) -> Result<String, AppError>
+android_packages(serial) -> Result<Vec<AndroidPackage>, AppError> // pm list packages -f, and -3 to mark user apps
+android_pull(serial, package, output_dir) -> Result<PullResult, AppError>
+android_decompile(request: DecompileRequest) -> Result<DecompileResult, AppError>
+android_open_vscode(path) -> Result<String, AppError>
+android_reveal(path) -> Result<(), AppError>                   // xdg-open / open
+```
+- Validation: package names are Java package names only (they reach the device shell); serials have no spaces, quotes or `$` and do not start with `-`; addresses are `host:port`; pairing codes are 6–10 digits.
+- `adb pair` and `adb connect` exit 0 on failure too, so success is read from their text. adb errors are passed on with a hint (unauthorized → accept the prompt on the phone; offline; device gone).
+- **Pull**: `pm path <package>` (base first, then the splits in the device's order), `dumpsys package` for `versionName`, then `adb pull` each into `<output_dir>/<package>/apk/` (`~` expanded; default `~/web-debug-toolbox/android`). The `.apk` files pulled before are deleted first, so splits of an older version do not mix in; nothing else in the folder is touched.
+- **Decompile** into `<app>/jadx` or `<app>/apktool`: `jadx -d <out> base.apk [feature splits]` (config splits `split_config.*` only hold resources/ABI libraries and are left out); `apktool d -f -o <out> base.apk`. A non-zero exit that still wrote output (jadx "finished with errors") is a success with `withErrors`; otherwise it is an error with the end of the output. The last 20,000 characters of output are returned as the log. Timeouts: 30 s for adb queries, 90 s for device shell commands, 20 min per pull, 60 min for decompiling.
+
+### 10.4 UI
+- Left: **Devices** (refresh; USB/Wi-Fi icon, model, state tag; hint for unusable states; disconnect for Wi-Fi devices) with a folded **Wireless debugging** panel (steps, Pair: IP:port + code, Connect: IP:port, prefilled with the pairing IP). The first usable device is selected. **Apps**: filter (every word, case-insensitive), **System apps** checkbox (off), "N of M", click to select.
+- Right: the selected app, **Output folder**, **Decompiler** (jadx default / apktool, with an apktool.jar field when no `apktool` command), **Pull, decompile & open in VS Code**, and the three steps as separate buttons. Results: the pulled files (sizes, version, show in folder, copy path) and the decompile (time, "with errors", show in folder, open in VS Code, the log).
+- Output folder, decompiler, apktool.jar and System apps are saved in `localStorage` (key `wdt.android`). Devices, apps and results live in the root service.
+
+---
+
+## 11. Testing Requirements (Definition of Done)
 `cargo test` and `pnpm test` MUST both pass.
 
 **Rust unit tests** (`runner.rs`, `settings.rs`, `http.rs`):
@@ -667,11 +703,11 @@ More than two slots, editing a slot's request by hand, importing a slot from cUR
 - the settings page save flow (with a mocked `TauriService`)
 - proxy history (events, restarts, the 5,000 limit, filter), saved proxy config, scope normalization and matching, the proxy service (start/stop/attach/errors/scope), the row context menu, converting a captured request for the repeater, and the Swapper (parts extraction, matching, applying swaps, comparison, persistence, service)
 
-**Proxy tests** (`tools/proxy/*_tests.rs`, `tests/proxy.rs`): body decoding (gzip/br/deflate, cut streams, binary detection, limits), CA creation/reload/permissions and host certificates, hop-by-hop filtering, the loop check, browser lookup and flags, scope normalization and glob matching; integration through real sockets: HTTP exchange, request bodies, compressed responses, unreachable upstream, the CA download page, HTTPS interception verified by a client that trusts only the proxy CA, invalid upstream certificates, scope (out-of-scope requests forwarded but not recorded, live scope changes), and stopping. **Swapper tests** (`tools/swapper/sender_tests.rs`, `tests/swapper.rs`): validation and header dropping; the exact request reaching a wiremock server, decoded compressed responses, redirects per option, network errors reported. An ignored test runs real headless Chrome through the proxy (`cargo test --test proxy real_chrome -- --ignored`).
+**Proxy tests** (`tools/proxy/*_tests.rs`, `tests/proxy.rs`): body decoding (gzip/br/deflate, cut streams, binary detection, limits), CA creation/reload/permissions and host certificates, hop-by-hop filtering, the loop check, browser lookup and flags, scope normalization and glob matching; integration through real sockets: HTTP exchange, request bodies, compressed responses, unreachable upstream, the CA download page, HTTPS interception verified by a client that trusts only the proxy CA, invalid upstream certificates, scope (out-of-scope requests forwarded but not recorded, live scope changes), and stopping. **Android APK tests** (`tools/android_apk/*_tests.rs`): adb output parsing (devices, packages, `pm path`, version), input validation, tool lookup, and the commands run against fake `adb`/`jadx`/`apktool`/`code` scripts (pull with splits, decompile command lines, partial jadx output, errors); Angular: filtering, saved config, the service flow. **Swapper tests** (`tools/swapper/sender_tests.rs`, `tests/swapper.rs`): validation and header dropping; the exact request reaching a wiremock server, decoded compressed responses, redirects per option, network errors reported. An ignored test runs real headless Chrome through the proxy (`cargo test --test proxy real_chrome -- --ignored`).
 
 ---
 
-## 11. Non-functional
+## 12. Non-functional
 - The UI MUST stay responsive with 1,000 results. Enable the table's virtual scroll when there are more than 200 rows.
 - No `unwrap()`/`expect()` on user input or I/O paths in Rust.
 - Tauri capabilities stay minimal: `core:default` plus nothing else for v1. All HTTP goes through Rust.
@@ -680,7 +716,7 @@ More than two slots, editing a slot's request by hand, importing a slot from cUR
 
 ---
 
-## 12. Roadmap (not v1)
+## 13. Roadmap (not v1)
 HTTP methods other than GET, POST, PUT, PATCH, DELETE, HEAD and OPTIONS; multipart and file bodies; a placeholder in headers; multiple named placeholders; loading values from a file; export to CSV/JSON and copy as cURL; run history; SOCKS and authenticated proxies; a cookie jar option; keyboard shortcuts; Windows/macOS builds and Linux packages (.deb/AppImage).
 
 Candidate future tools: JWT decoder, Base64/URL encoder and decoder, hash generator, response diff, header inspector, cURL ↔ request converter, regex tester, local port scanner.

@@ -31,7 +31,7 @@ pub fn find_browser(path: Option<OsString>) -> Option<PathBuf> {
     })
 }
 
-fn is_executable(p: &Path) -> bool {
+pub(crate) fn is_executable(p: &Path) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

@@ -68,3 +68,9 @@ Settings are stored in `~/.config/dev.iago.webdebugtoolbox/settings.json`.
 ## Proxy tool
 
 Start it, then click **Open browser**: Chrome/Chromium starts with its own profile, sends everything through the proxy (127.0.0.1:8888 by default) and accepts the proxy's certificates, so HTTPS is visible without installing anything. For another browser, set its HTTP/HTTPS proxy to `127.0.0.1:8888` and import the CA from `http://wdt.proxy/ca.crt` (or `~/.config/dev.iago.webdebugtoolbox/proxy-ca.pem`) as a trusted authority. The CA's private key stays in that folder (`proxy-ca-key.pem`); delete both files to get a new CA.
+
+## Android APKs tool
+
+Needs `adb` and a decompiler: `jadx` (Java sources) and/or `apktool` (smali + resources, or point the tool at an `apktool.jar`). On macOS: `brew install --cask android-platform-tools && brew install jadx apktool`; on Ubuntu: `sudo apt install adb apktool` and jadx from its releases page. To open folders in VS Code, install its `code` command (Command Palette → "Shell Command: Install 'code' command in PATH").
+
+Plug the phone in with USB debugging on (or pair it under **Wireless debugging**), pick an app and click **Pull, decompile & open in VS Code**. Files go to `~/web-debug-toolbox/android/<package>/` (`apk/`, `jadx/`, `apktool/`).

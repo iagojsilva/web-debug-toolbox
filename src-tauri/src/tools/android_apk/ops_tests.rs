@@ -1,0 +1,262 @@
+//! Unit tests for `ops.rs`, with fake `adb`, `jadx` and `apktool` scripts in a temp folder.
+//!
+//! Project rule: tests live in their own `<file>_tests.rs` file, never inline. See CLAUDE.md.
+#![cfg(unix)]
+
+use super::*;
+
+const FAKE_ADB: &str = r#"#!/bin/sh
+case "$*" in
+  "devices -l") printf 'List of devices attached\nSER1 device usb:1 model:Pixel_7 transport_id:1\nSER2 unauthorized transport_id:2\n' ;;
+  "-s SER1 shell pm list packages -f") printf 'package:/data/app/~~a==/base.apk=com.example.app\npackage:/system/app/S/S.apk=com.android.settings\n' ;;
+  "-s SER1 shell pm list packages -3") echo "package:com.example.app" ;;
+  "-s SER1 shell pm path com.example.app") printf 'package:/data/app/a/split_config.arm64_v8a.apk\npackage:/data/app/a/base.apk\n' ;;
+  "-s SER1 shell pm path com.missing") ;;
+  "-s SER1 shell dumpsys package com.example.app") echo "    versionName=1.2.3" ;;
+  "-s SER1 pull "*) printf 'APK %s' "$4" > "$5" ;;
+  "-s SER2 "*) echo "error: device unauthorized." >&2; exit 1 ;;
+  "connect 10.0.0.9:5555") echo "failed to connect to '10.0.0.9:5555': Connection refused" ;;
+  "connect "*) echo "connected to $2" ;;
+  "pair 10.0.0.9:5555 "*) echo "Failed: Wrong password or connection was dropped." ;;
+  "pair "*) echo "Successfully paired to $2 [guid=adb-x]" ;;
+  *) echo "unexpected: $*" >&2; exit 1 ;;
+esac
+"#;
+
+/// Writes the output folder and exits 1, like jadx when some classes fail.
+const FAKE_JADX: &str = r#"#!/bin/sh
+/bin/mkdir -p "$2/sources"
+echo "$@" > "$2/args.txt"
+echo "ERROR - finished with errors, count: 3"
+exit 1
+"#;
+
+/// Fails without writing anything.
+const FAKE_APKTOOL_BROKEN: &str = "#!/bin/sh\necho 'Exception: brut.androlib.AndrolibException' >&2\nexit 1\n";
+
+fn script(dir: &Path, name: &str, body: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let p = dir.join(name);
+    std::fs::write(&p, body).unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+struct Fixture {
+    _bin: tempfile::TempDir,
+    home: tempfile::TempDir,
+    env: Env,
+}
+
+fn fixture(programs: &[(&str, &str)]) -> Fixture {
+    let bin = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    for (name, body) in programs {
+        script(bin.path(), name, body);
+    }
+    let env = Env {
+        dirs: vec![bin.path().to_path_buf()],
+        home: Some(home.path().to_path_buf()),
+    };
+    Fixture { _bin: bin, home, env }
+}
+
+#[test]
+fn tool_paths_report_what_was_found() {
+    let f = fixture(&[("adb", FAKE_ADB)]);
+    let t = f.env.tool_paths();
+    assert!(t.adb.is_some_and(|p| p.ends_with("/adb")));
+    assert_eq!(t.jadx, None);
+    assert_eq!(t.vscode, None);
+    assert!(t.default_output_dir.is_some_and(|d| d.ends_with("web-debug-toolbox/android")));
+}
+
+#[tokio::test]
+async fn lists_devices_and_packages() {
+    let f = fixture(&[("adb", FAKE_ADB)]);
+    let d = devices(&f.env).await.unwrap();
+    assert_eq!(d.len(), 2);
+    assert_eq!(d[0].model.as_deref(), Some("Pixel 7"));
+    let p = packages(&f.env, "SER1").await.unwrap();
+    assert_eq!(p.len(), 2);
+    assert_eq!(p[0].name, "com.android.settings");
+    assert!(p[0].system);
+    assert_eq!(p[1].path, "/data/app/~~a==/base.apk");
+    assert!(!p[1].system);
+}
+
+#[tokio::test]
+async fn adb_errors_carry_its_message_and_a_hint() {
+    let f = fixture(&[("adb", FAKE_ADB)]);
+    let e = packages(&f.env, "SER2").await.unwrap_err().to_string();
+    assert!(e.contains("device unauthorized"), "{e}");
+    assert!(e.contains("Allow USB debugging"), "{e}");
+}
+
+#[tokio::test]
+async fn missing_adb_explains_how_to_install_it() {
+    let f = fixture(&[]);
+    let e = devices(&f.env).await.unwrap_err().to_string();
+    assert!(e.contains("adb was not found"), "{e}");
+}
+
+#[tokio::test]
+async fn pair_and_connect_check_adbs_text() {
+    let f = fixture(&[("adb", FAKE_ADB)]);
+    assert!(pair(&f.env, "10.0.0.5:37000", "123456").await.unwrap().contains("Successfully paired"));
+    assert!(pair(&f.env, "10.0.0.9:5555", "123456").await.unwrap_err().to_string().contains("Pairing failed"));
+    assert!(pair(&f.env, "10.0.0.5", "123456").await.is_err());
+    assert_eq!(connect(&f.env, "10.0.0.5:41000").await.unwrap(), "connected to 10.0.0.5:41000");
+    assert!(connect(&f.env, "10.0.0.9:5555").await.unwrap_err().to_string().contains("Connection refused"));
+}
+
+#[tokio::test]
+async fn pulls_base_and_splits_and_replaces_old_apks() {
+    let f = fixture(&[("adb", FAKE_ADB)]);
+    let old = f.home.path().join("out/com.example.app/apk");
+    std::fs::create_dir_all(&old).unwrap();
+    std::fs::write(old.join("split_config.old.apk"), "stale").unwrap();
+    std::fs::write(old.join("notes.txt"), "kept").unwrap();
+
+    let r = pull(&f.env, "SER1", "com.example.app", "~/out").await.unwrap();
+    assert_eq!(r.package, "com.example.app");
+    assert_eq!(r.version_name.as_deref(), Some("1.2.3"));
+    assert_eq!(PathBuf::from(&r.app_dir), f.home.path().join("out/com.example.app"));
+    let names: Vec<&str> = r.files.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names, ["base.apk", "split_config.arm64_v8a.apk"]);
+    assert_eq!(r.files[0].remote_path, "/data/app/a/base.apk");
+    let content = std::fs::read_to_string(&r.files[0].local_path).unwrap();
+    assert_eq!(content, "APK /data/app/a/base.apk");
+    assert_eq!(r.files[0].size_bytes, content.len() as u64);
+    assert!(!old.join("split_config.old.apk").exists());
+    assert!(old.join("notes.txt").exists());
+}
+
+#[tokio::test]
+async fn pull_rejects_bad_input_and_missing_apps() {
+    let f = fixture(&[("adb", FAKE_ADB)]);
+    assert!(pull(&f.env, "SER1", "com.x;reboot", "~/out").await.is_err());
+    assert!(pull(&f.env, "SER1", "com.example.app", "  ").await.is_err());
+    let e = pull(&f.env, "SER1", "com.missing", "~/out").await.unwrap_err().to_string();
+    assert!(e.contains("not installed"), "{e}");
+}
+
+async fn pulled(f: &Fixture) -> PullResult {
+    pull(&f.env, "SER1", "com.example.app", "~/out").await.unwrap()
+}
+
+#[tokio::test]
+async fn jadx_gets_the_base_and_code_splits_and_partial_output_counts() {
+    let f = fixture(&[("adb", FAKE_ADB), ("jadx", FAKE_JADX)]);
+    let r = pulled(&f).await;
+    std::fs::write(PathBuf::from(&r.apk_dir).join("split_feature.apk"), "x").unwrap();
+    let req = DecompileRequest {
+        app_dir: r.app_dir.clone(),
+        decompiler: Decompiler::Jadx,
+        apktool_jar: None,
+    };
+    let d = decompile(&f.env, &req).await.unwrap();
+    assert_eq!(PathBuf::from(&d.output_dir), PathBuf::from(&r.app_dir).join("jadx"));
+    assert!(d.with_errors);
+    assert!(d.log.contains("finished with errors"));
+    assert!(d.command.starts_with("jadx -d "));
+    let a = std::fs::read_to_string(PathBuf::from(&d.output_dir).join("args.txt")).unwrap();
+    assert!(a.contains("/apk/base.apk"));
+    assert!(a.contains("/apk/split_feature.apk"));
+    assert!(!a.contains("split_config"));
+}
+
+#[tokio::test]
+async fn apktool_failure_without_output_is_an_error() {
+    let f = fixture(&[("adb", FAKE_ADB), ("apktool", FAKE_APKTOOL_BROKEN)]);
+    let r = pulled(&f).await;
+    let req = DecompileRequest {
+        app_dir: r.app_dir,
+        decompiler: Decompiler::Apktool,
+        apktool_jar: None,
+    };
+    let e = decompile(&f.env, &req).await.unwrap_err().to_string();
+    assert!(e.contains("AndrolibException"), "{e}");
+}
+
+#[tokio::test]
+async fn apktool_command_decodes_the_base_apk() {
+    let f = fixture(&[("adb", FAKE_ADB), ("apktool", FAKE_APKTOOL_BROKEN)]);
+    let r = pulled(&f).await;
+    let apks = local_apks(Path::new(&r.app_dir)).unwrap();
+    assert!(apks[0].ends_with("base.apk"));
+    let req = DecompileRequest {
+        app_dir: r.app_dir.clone(),
+        decompiler: Decompiler::Apktool,
+        apktool_jar: None,
+    };
+    let out = PathBuf::from(&r.app_dir).join("apktool");
+    let (program, a) = decompile_command(&f.env, &req, &apks, &out).unwrap();
+    assert!(program.ends_with("apktool"));
+    assert_eq!(a, vec![OsString::from("d"), "-f".into(), "-o".into(), out.into(), apks[0].clone().into()]);
+}
+
+#[tokio::test]
+async fn apktool_jar_runs_with_java_when_no_apktool_command() {
+    let f = fixture(&[("adb", FAKE_ADB), ("java", "#!/bin/sh\nexit 0\n")]);
+    let r = pulled(&f).await;
+    let jar = f.home.path().join("apktool_2.12.1.jar");
+    std::fs::write(&jar, "jar").unwrap();
+    let apks = local_apks(Path::new(&r.app_dir)).unwrap();
+    let mut req = DecompileRequest {
+        app_dir: r.app_dir.clone(),
+        decompiler: Decompiler::Apktool,
+        apktool_jar: None,
+    };
+    let out = PathBuf::from(&r.app_dir).join("apktool");
+    let e = decompile_command(&f.env, &req, &apks, &out).unwrap_err().to_string();
+    assert!(e.contains("apktool was not found"), "{e}");
+
+    req.apktool_jar = Some("~/apktool_2.12.1.jar".into());
+    let (program, a) = decompile_command(&f.env, &req, &apks, &out).unwrap();
+    assert!(program.ends_with("java"));
+    assert_eq!(a[0], OsString::from("-jar"));
+    assert_eq!(a[1], jar.into_os_string());
+    assert_eq!(a[2], OsString::from("d"));
+
+    req.apktool_jar = Some("~/nope.jar".into());
+    assert!(decompile_command(&f.env, &req, &apks, &out).is_err());
+}
+
+#[tokio::test]
+async fn decompile_needs_pulled_apks() {
+    let f = fixture(&[("jadx", FAKE_JADX)]);
+    let req = DecompileRequest {
+        app_dir: f.home.path().join("nothing").display().to_string(),
+        decompiler: Decompiler::Jadx,
+        apktool_jar: None,
+    };
+    assert!(decompile(&f.env, &req).await.unwrap_err().to_string().contains("No pulled APKs"));
+}
+
+#[test]
+fn open_vscode_needs_a_folder_and_the_code_command() {
+    let f = fixture(&[]);
+    assert!(open_vscode(&f.env, "~/missing").unwrap_err().to_string().contains("is not a folder"));
+    if !cfg!(target_os = "macos") {
+        let e = open_vscode(&f.env, "~").unwrap_err().to_string();
+        assert!(e.contains("Install 'code' command in PATH"), "{e}");
+    }
+}
+
+#[test]
+fn open_vscode_runs_code_with_the_folder() {
+    let f = fixture(&[]);
+    let marker = f.home.path().join("opened.txt");
+    let body = format!("#!/bin/sh\necho \"$1\" > '{}'\n", marker.display());
+    script(&f.env.dirs[0], "code", &body);
+    assert_eq!(open_vscode(&f.env, "~").unwrap(), "code");
+    // Launched detached: wait for it to write.
+    for _ in 0..50 {
+        if marker.exists() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let opened = std::fs::read_to_string(&marker).unwrap();
+    assert_eq!(opened.trim(), f.home.path().display().to_string());
+}

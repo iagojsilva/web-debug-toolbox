@@ -1,0 +1,96 @@
+//! Data sent between the Android APK tool's frontend and backend.
+
+use serde::{Deserialize, Serialize};
+
+/// Where the external programs the tool uses were found (`None` = not found).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolPaths {
+    pub adb: Option<String>,
+    pub apktool: Option<String>,
+    pub jadx: Option<String>,
+    pub java: Option<String>,
+    pub vscode: Option<String>,
+    /// Suggested folder for pulled apps (`~/web-debug-toolbox/android`).
+    pub default_output_dir: Option<String>,
+}
+
+/// One line of `adb devices -l`.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AdbDevice {
+    pub serial: String,
+    /// `device` when usable; also `unauthorized`, `offline`, `no permissions`, `recovery`…
+    pub state: String,
+    pub model: Option<String>,
+    pub product: Option<String>,
+    pub device: Option<String>,
+    pub transport_id: Option<String>,
+    /// Connected over the network (`host:port` or an mDNS `adb-…` name) rather than USB.
+    pub wireless: bool,
+}
+
+/// An installed app.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AndroidPackage {
+    pub name: String,
+    /// Path of its base APK on the device.
+    pub path: String,
+    /// Not installed by the user (`pm list packages -3` does not list it).
+    pub system: bool,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PulledFile {
+    pub name: String,
+    pub remote_path: String,
+    pub local_path: String,
+    pub size_bytes: u64,
+}
+
+/// The result of pulling an app: its APKs (base + splits) copied to `<outputDir>/<package>/apk/`.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PullResult {
+    pub package: String,
+    /// `<outputDir>/<package>`: the folder that also gets the decompiled output.
+    pub app_dir: String,
+    pub apk_dir: String,
+    pub version_name: Option<String>,
+    pub files: Vec<PulledFile>,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Decompiler {
+    /// Smali + decoded resources and manifest (what `apktool d` gives; can be rebuilt).
+    Apktool,
+    /// Java sources (easier to read).
+    Jadx,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DecompileRequest {
+    /// The `appDir` of a [`PullResult`].
+    pub app_dir: String,
+    pub decompiler: Decompiler,
+    /// Optional `apktool.jar` to run with `java -jar` when no `apktool` command is installed.
+    #[serde(default)]
+    pub apktool_jar: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DecompileResult {
+    pub output_dir: String,
+    /// The command that ran, for the log.
+    pub command: String,
+    /// The end of its output (stdout + stderr).
+    pub log: String,
+    /// It exited with an error but still wrote output (jadx does this when some classes fail).
+    pub with_errors: bool,
+    pub duration_ms: u64,
+}

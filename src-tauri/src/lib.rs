@@ -46,6 +46,16 @@ pub fn run() {
             tools::proxy::proxy_set_scope,
             tools::proxy::proxy_open_browser,
             tools::swapper::swapper_send,
+            tools::android_apk::android_tools,
+            tools::android_apk::android_devices,
+            tools::android_apk::android_pair,
+            tools::android_apk::android_connect,
+            tools::android_apk::android_disconnect,
+            tools::android_apk::android_packages,
+            tools::android_apk::android_pull,
+            tools::android_apk::android_decompile,
+            tools::android_apk::android_open_vscode,
+            tools::android_apk::android_reveal,
             // @commands-end
         ])
         .run(tauri::generate_context!());
