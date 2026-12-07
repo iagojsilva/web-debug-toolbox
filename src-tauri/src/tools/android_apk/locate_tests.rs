@@ -63,3 +63,10 @@ fn expands_a_leading_tilde() {
     assert_eq!(expand_home("/abs", Some(home)), PathBuf::from("/abs"));
     assert_eq!(expand_home("~/x", None), PathBuf::from("~/x"));
 }
+
+#[test]
+fn the_repositorys_third_party_bin_is_searched_first() {
+    let dirs = current_dirs();
+    assert_eq!(dirs[0], bundled_dir());
+    assert!(bundled_dir().ends_with("third_party/bin"));
+}

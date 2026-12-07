@@ -71,6 +71,12 @@ Start it, then click **Open browser**: Chrome/Chromium starts with its own profi
 
 ## Android APKs tool
 
-Needs `adb` and a decompiler: `jadx` (Java sources) and/or `apktool` (smali + resources, or point the tool at an `apktool.jar`). On macOS: `brew install --cask android-platform-tools && brew install jadx apktool`; on Ubuntu: `sudo apt install adb apktool` and jadx from its releases page. To open folders in VS Code, install its `code` command (Command Palette → "Shell Command: Install 'code' command in PATH").
+It needs `adb`, a decompiler (`jadx` and/or `apktool`) and Java. The simplest way is to let the repo fetch them, with no Homebrew and no sudo:
+
+```bash
+pnpm third-party   # downloads adb, Java 21, jadx and apktool into third_party/ (git-ignored)
+```
+
+The app looks in `third_party/bin` first, then on `PATH` (so installed copies work too). To open folders in VS Code, install its `code` command (Command Palette → "Shell Command: Install 'code' command in PATH"); on macOS it falls back to `open -a "Visual Studio Code"`.
 
 Plug the phone in with USB debugging on (or pair it under **Wireless debugging**), pick an app and click **Pull, decompile & open in VS Code**. Files go to `~/web-debug-toolbox/android/<package>/` (`apk/`, `jadx/`, `apktool/`).

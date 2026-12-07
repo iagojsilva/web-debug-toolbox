@@ -72,8 +72,8 @@ impl Env {
     fn adb(&self) -> Result<PathBuf, AppError> {
         self.find(locate::ADB).ok_or_else(|| {
             AppError::Io(
-                "adb was not found. Install Android platform-tools (macOS: `brew install --cask android-platform-tools`, \
-                 Debian/Ubuntu: `sudo apt install adb`) or set ANDROID_HOME."
+                "adb was not found. Run `pnpm third-party` in the repository to download it (with jadx, apktool and Java) \
+                 into third_party/, or install Android platform-tools."
                     .into(),
             )
         })
@@ -109,17 +109,35 @@ fn display_command(program: &Path, args: &[OsString]) -> String {
     parts.join(" ")
 }
 
+/// ETXTBSY: a script that was just written can briefly be "busy" while another thread forks
+/// (the child holds the write handle until it execs). Retrying a moment later is enough.
+const TEXT_FILE_BUSY: i32 = 26;
+
+fn is_text_file_busy(e: &std::io::Error) -> bool {
+    cfg!(unix) && e.raw_os_error() == Some(TEXT_FILE_BUSY)
+}
+
 /// Runs a program to completion (killed on timeout) and returns its output.
 async fn exec(env: &Env, program: &Path, args: &[OsString], timeout: Duration) -> Result<Output, AppError> {
-    let child = Command::new(program)
-        .args(args)
-        .env("PATH", env.path_var())
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|e| AppError::Io(format!("Could not run {}: {e}", program.display())))?;
+    let mut attempt = 0;
+    let child = loop {
+        let spawned = Command::new(program)
+            .args(args)
+            .env("PATH", env.path_var())
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn();
+        match spawned {
+            Err(e) if is_text_file_busy(&e) && attempt < 10 => {
+                attempt += 1;
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            other => break other,
+        }
+    }
+    .map_err(|e| AppError::Io(format!("Could not run {}: {e}", program.display())))?;
     match tokio::time::timeout(timeout, child.wait_with_output()).await {
         Ok(Ok(out)) => Ok(out),
         Ok(Err(e)) => Err(AppError::Io(format!("{} failed: {e}", display_command(program, args)))),
@@ -331,14 +349,14 @@ pub fn decompile_command(
                         return Err(AppError::validation(format!("{} does not exist", jar.display())));
                     }
                     let java = env.java().ok_or_else(|| {
-                        AppError::Io("java was not found (needed to run apktool.jar). Install a JDK (macOS: `brew install openjdk`).".into())
+                        AppError::Io("java was not found (needed to run apktool.jar). Run `pnpm third-party` or install a JDK.".into())
                     })?;
                     let mut ja = vec![OsString::from("-jar"), jar.into_os_string()];
                     ja.extend(a);
                     Ok((java, ja))
                 }
                 None => Err(AppError::Io(
-                    "apktool was not found. Install it (macOS: `brew install apktool`, Debian/Ubuntu: `sudo apt install apktool`) \
+                    "apktool was not found. Run `pnpm third-party` in the repository to download it, install it, \
                      or set the path to apktool.jar."
                         .into(),
                 )),
@@ -347,7 +365,7 @@ pub fn decompile_command(
         Decompiler::Jadx => {
             let jadx = env.find(locate::JADX).ok_or_else(|| {
                 AppError::Io(
-                    "jadx was not found. Install it (macOS: `brew install jadx`, others: https://github.com/skylot/jadx/releases)."
+                    "jadx was not found. Run `pnpm third-party` in the repository to download it, or install it."
                         .into(),
                 )
             })?;

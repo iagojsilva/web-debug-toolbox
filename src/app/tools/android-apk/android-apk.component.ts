@@ -24,9 +24,9 @@ interface ToolStatus {
 }
 
 const TOOL_STATUS: ToolStatus[] = [
-  { key: 'adb', label: 'adb', missingHint: 'macOS: brew install --cask android-platform-tools · Ubuntu: sudo apt install adb' },
-  { key: 'jadx', label: 'jadx', missingHint: 'macOS: brew install jadx · others: github.com/skylot/jadx/releases' },
-  { key: 'apktool', label: 'apktool', missingHint: 'macOS: brew install apktool · Ubuntu: sudo apt install apktool · or set apktool.jar below' },
+  { key: 'adb', label: 'adb', missingHint: 'Run `pnpm third-party` in the repository (downloads adb, jadx, apktool and Java into third_party/)' },
+  { key: 'jadx', label: 'jadx', missingHint: 'Run `pnpm third-party` in the repository' },
+  { key: 'apktool', label: 'apktool', missingHint: 'Run `pnpm third-party` in the repository, or set apktool.jar below' },
   { key: 'vscode', label: 'VS Code', missingHint: "In VS Code: Command Palette → Shell Command: Install 'code' command in PATH" },
 ];
 

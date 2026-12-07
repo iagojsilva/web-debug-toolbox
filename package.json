@@ -10,7 +10,8 @@
     "watch": "ng build --watch --configuration development",
     "test": "ng test --watch=false --browsers=ChromeHeadless",
     "tauri": "tauri",
-    "new-tool": "node scripts/new-tool.mjs"
+    "new-tool": "node scripts/new-tool.mjs",
+    "third-party": "node scripts/fetch-third-party.mjs"
   },
   "dependencies": {
     "@angular/animations": "^20.3.0",

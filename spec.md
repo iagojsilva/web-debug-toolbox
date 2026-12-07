@@ -646,9 +646,10 @@ More than two slots, editing a slot's request by hand, importing a slot from cUR
 Get an Android app's code onto the computer to read it: connect to a device with adb (USB or Wi-Fi pairing), list its installed apps, copy an app's APKs (base + splits) to a folder, decompile them with **jadx** (Java) or **apktool** (smali + decoded resources), and open the result in VS Code. It replaces the old `apk-debug-tools` Makefile flow (`apktool d`, then edit).
 
 ### 10.2 External programs
-Looked up on `PATH` and then in the usual install folders, because an app started from the desktop gets a short `PATH`: `$ANDROID_HOME/platform-tools`, `$ANDROID_SDK_ROOT/platform-tools`, `~/Android/Sdk/platform-tools`, `~/Library/Android/sdk/platform-tools`, `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`, `/bin`, `/snap/bin`, `/usr/share/code/bin` and VS Code's macOS `bin` folder. The same list is the `PATH` of every program run.
+Looked up first in the repository's `third_party/bin` (filled by `pnpm third-party`, below), then on `PATH` and in the usual install folders, because an app started from the desktop gets a short `PATH`: `$ANDROID_HOME/platform-tools`, `$ANDROID_SDK_ROOT/platform-tools`, `~/Android/Sdk/platform-tools`, `~/Library/Android/sdk/platform-tools`, `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`, `/bin`, `/snap/bin`, `/usr/share/code/bin` and VS Code's macOS `bin` folder. The same list is the `PATH` of every program run.
 - `adb` (required), `jadx`, `apktool` (or an `apktool.jar` path run with `java -jar`), `code`/`codium`/`code-insiders`. On macOS without `code`, `open -a "Visual Studio Code"` is used.
-- The page shows a tag per program (found, with its path as tooltip, or missing, with an install hint).
+- The page shows a tag per program (found, with its path as tooltip, or missing, with an install hint). **Refresh** looks for them again.
+- `pnpm third-party` (`scripts/fetch-third-party.mjs`, plain Node + `unzip`/`tar`) downloads pinned versions for the current macOS/Linux arm64/x64 machine into the git-ignored `third_party/`: Android platform-tools (latest, from Google), a Java 21 JRE (Temurin, from Adoptium), jadx and apktool.jar (GitHub releases), and writes `third_party/bin/{adb,java,jadx,apktool}` wrappers (jadx and apktool run on the downloaded JRE). It skips what is already there; `--force` downloads again and `--only a,b` limits it. Binaries are not committed: ~150 MB per platform, and adb may not be redistributed.
 
 ### 10.3 Commands (`tools/android_apk`)
 ```rust

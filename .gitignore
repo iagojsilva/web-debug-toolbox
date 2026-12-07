@@ -6,3 +6,6 @@ src-tauri/target/
 src-tauri/gen/
 *.log
 .DS_Store
+# Downloaded by `pnpm third-party` (scripts/fetch-third-party.mjs)
+/third_party/*
+!/third_party/README.md
