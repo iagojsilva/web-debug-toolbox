@@ -73,6 +73,48 @@ fn high_confidence_findings_sort_first() {
 }
 
 #[test]
+fn finds_certificate_files_and_deep_links() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+
+    // A binary keystore (NUL byte) — flagged by name even though its content is not scanned.
+    write(root, "assets/trustedcas.bks", b"\x00BKS\x01binary-keystore-bytes");
+    // An extensionless PEM certificate file — flagged by content.
+    write(
+        root,
+        "res/raw/cacert_pem",
+        b"-----BEGIN CERTIFICATE-----\nMIIFakeb64==\n-----END CERTIFICATE-----\n",
+    );
+    // A manifest with a custom deep-link scheme repeated across two components.
+    write(
+        root,
+        "AndroidManifest.xml",
+        br#"<activity android:name=".A"><intent-filter><data android:scheme="bbapp"/></intent-filter></activity>
+<activity android:name=".B"><intent-filter><data android:scheme="bbapp"/><data android:scheme="https"/></intent-filter></activity>"#,
+    );
+
+    let res = run_scan(&root.display().to_string()).unwrap();
+
+    let certs: Vec<&str> = res
+        .findings
+        .iter()
+        .filter(|f| f.category == models::Category::Certificate)
+        .map(|f| f.file.as_str())
+        .collect();
+    assert!(certs.contains(&"assets/trustedcas.bks"), "got {certs:?}");
+    assert!(certs.contains(&"res/raw/cacert_pem"), "got {certs:?}");
+
+    let deep_links: Vec<&str> = res
+        .findings
+        .iter()
+        .filter(|f| f.category == models::Category::DeepLink)
+        .map(|f| f.preview.as_str())
+        .collect();
+    // The custom scheme is reported once (deduped), the standard https scheme not at all.
+    assert_eq!(deep_links, vec!["bbapp"], "got {deep_links:?}");
+}
+
+#[test]
 fn empty_path_is_a_validation_error() {
     let err = run_scan("   ").unwrap_err();
     assert!(matches!(err, AppError::Validation(_)));

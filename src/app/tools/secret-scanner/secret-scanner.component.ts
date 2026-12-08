@@ -9,12 +9,19 @@ import { TagModule } from 'primeng/tag';
 import { TooltipModule } from 'primeng/tooltip';
 import { TOOLS } from '../../core/tool-registry';
 import { TagSeverity } from '../request-repeater/format';
-import { Confidence, Finding } from './secret-scanner.models';
+import { Category, Confidence, Finding } from './secret-scanner.models';
 import { SecretScannerService } from './secret-scanner.service';
 
 const CONFIDENCE_TAG: Record<Confidence, { label: string; severity: TagSeverity }> = {
   high: { label: 'high', severity: 'danger' },
   medium: { label: 'medium', severity: 'warn' },
+  low: { label: 'low', severity: 'secondary' },
+};
+
+const CATEGORY_LABEL: Record<Category, string> = {
+  secret: 'Secret',
+  certificate: 'Certificate',
+  deepLink: 'Deep link',
 };
 
 @Component({
@@ -44,6 +51,11 @@ export class SecretScannerComponent {
   /** The tag label and colour for a finding's confidence. */
   tag(f: Finding): { label: string; severity: TagSeverity } {
     return CONFIDENCE_TAG[f.confidence];
+  }
+
+  /** Display label for a finding's category. */
+  categoryLabel(f: Finding): string {
+    return CATEGORY_LABEL[f.category];
   }
 
   trackFinding(_: number, f: Finding): string {

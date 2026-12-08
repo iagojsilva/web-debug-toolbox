@@ -1,19 +1,23 @@
 // Types for the Secret Scanner tool. These mirror `src-tauri/src/tools/secret_scanner/models.rs`.
 
-/** How sure we are a finding is a real secret. */
-export type Confidence = 'high' | 'medium';
+/** How sure we are a finding is worth attention. */
+export type Confidence = 'high' | 'medium' | 'low';
 
-/** One suspected secret located in a file. */
+/** What kind of thing a finding is. */
+export type Category = 'secret' | 'certificate' | 'deepLink';
+
+/** One finding located in a file. */
 export interface Finding {
-  /** Rule name, e.g. "AWS Access Key ID" or 'High-entropy string near "token"'. */
+  category: Category;
+  /** Rule name, e.g. "AWS Access Key ID", "Certificate file", "Deep link scheme". */
   rule: string;
   /** Path relative to the scanned root (forward slashes). */
   file: string;
   line: number;
   column: number;
-  /** Masked preview of the match — never the full secret. */
+  /** Preview: masked for secrets, the file name for certificates, the scheme for deep links. */
   preview: string;
-  /** Length of the matched token. */
+  /** Length of the matched token (0 for whole-file findings). */
   length: number;
   confidence: Confidence;
 }

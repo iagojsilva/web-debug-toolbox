@@ -126,3 +126,46 @@ fn binary_content_is_detected_by_nul_byte() {
     assert!(looks_binary(b"\x7fELF\x00\x01"));
     assert!(!looks_binary(b"plain text config"));
 }
+
+#[test]
+fn certificate_files_are_classified_by_name() {
+    assert_eq!(classify_cert_file("cacert.pem"), Some(("Certificate file", Confidence::Low)));
+    assert_eq!(classify_cert_file("RapidSSL.cer"), Some(("Certificate file", Confidence::Low)));
+    assert_eq!(classify_cert_file("trustedcas.bks"), Some(("Keystore / key file", Confidence::Medium)));
+    assert_eq!(classify_cert_file("server.p12"), Some(("Keystore / key file", Confidence::Medium)));
+    // Extensionless but clearly certificate material by name.
+    assert_eq!(classify_cert_file("cacert_pem"), Some(("Certificate file", Confidence::Low)));
+    assert_eq!(classify_cert_file("debug_cert_piwik_desenv"), Some(("Certificate file", Confidence::Low)));
+    assert_eq!(classify_cert_file("main.kt"), None);
+}
+
+#[test]
+fn pem_certificate_block_is_detected_in_content() {
+    assert!(pem_cert_marker("-----BEGIN CERTIFICATE-----\nMIIF...\n"));
+    assert!(pem_cert_marker("-----BEGIN PUBLIC KEY-----"));
+    assert!(!pem_cert_marker("just some config text"));
+}
+
+#[test]
+fn custom_deep_link_schemes_are_found() {
+    let line = r#"<data android:scheme="bbapp" android:host="pay"/>"#;
+    let got = deep_link_schemes(line);
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].1, "bbapp");
+    // Standard schemes are ignored.
+    assert!(deep_link_schemes(r#"<data android:scheme="https"/>"#).is_empty());
+    // Resource-referenced schemes are kept (still a deep-link entry point).
+    assert_eq!(
+        deep_link_schemes(r#"<data android:scheme="@string/evergage_scheme"/>"#)[0].1,
+        "@string/evergage_scheme"
+    );
+}
+
+#[test]
+fn deep_link_scheme_surfaces_through_detect_line() {
+    let m = detect_line(r#"<data android:scheme="bbvc"/>"#);
+    assert_eq!(m.len(), 1);
+    assert_eq!(m[0].category, Category::DeepLink);
+    assert_eq!(m[0].confidence, Confidence::Low);
+    assert_eq!(m[0].token, "bbvc");
+}

@@ -2,33 +2,52 @@
 
 use serde::Serialize;
 
-/// How sure we are that a finding is a real secret.
+/// How sure we are that a finding is worth attention.
 ///
-/// - `High`: matched a known provider key format (AWS, GitHub, Stripe, a PEM private key, a JWT…).
-///   Very few false positives.
-/// - `Medium`: a generic high-entropy string sitting next to a secret-like keyword. Noisier.
+/// - `High`: a known provider key format (AWS, GitHub, Stripe, a PEM private key, a JWT…). Very few
+///   false positives.
+/// - `Medium`: a generic high-entropy string next to a secret-like keyword, or a key/keystore file
+///   that may carry a private key. Noisier; worth a look.
+/// - `Low`: informational — a public certificate file or a deep-link scheme. Attack surface and
+///   inventory, not a leak by itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Confidence {
     High,
     Medium,
+    Low,
 }
 
-/// One suspected secret, located in a file.
+/// What kind of thing a finding is, so the UI can group and filter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Category {
+    /// A credential or key (API key, token, private key, high-entropy secret).
+    Secret,
+    /// A certificate, certificate bundle, or keystore file.
+    Certificate,
+    /// A deep-link / custom URL scheme handler (e.g. `android:scheme="bbapp"`).
+    DeepLink,
+}
+
+/// One finding, located in a file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Finding {
-    /// Human-readable rule name, e.g. "AWS Access Key ID" or "High-entropy string near \"token\"".
+    pub category: Category,
+    /// Human-readable rule name, e.g. "AWS Access Key ID", "Certificate file", "Deep link scheme".
     pub rule: String,
     /// Path relative to the scanned root (forward slashes).
     pub file: String,
-    /// 1-based line number.
+    /// 1-based line number (1 for whole-file findings such as a certificate file).
     pub line: u32,
     /// 1-based column where the match starts.
     pub column: u32,
-    /// A masked preview of the match (never the full secret): e.g. `AKIA…7EXAMPLE` → `AKIA…MPLE`.
+    /// A preview of the match. For secrets this is masked (never the full value); for certificate
+    /// files it is the file name, and for deep links the scheme.
     pub preview: String,
-    /// Length of the matched token, so the UI can show how much was redacted.
+    /// Length of the matched token (0 for whole-file findings), so the UI can show how much was
+    /// redacted for secrets.
     pub length: u32,
     pub confidence: Confidence,
 }

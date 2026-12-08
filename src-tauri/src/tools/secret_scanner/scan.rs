@@ -5,7 +5,7 @@
 //!   2. High-entropy tokens sitting next to a secret-like keyword — medium confidence.
 //!   3. Filters that drop noise: skipped paths, binary files, and placeholder values.
 
-use super::models::Confidence;
+use super::models::{Category, Confidence};
 
 /// A match found on a single line, before it is turned into a [`super::models::Finding`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,6 +14,7 @@ pub struct Match {
     pub offset: usize,
     pub token: String,
     pub rule: String,
+    pub category: Category,
     pub confidence: Confidence,
 }
 
@@ -215,7 +216,8 @@ fn is_high_entropy_secret(token: &str) -> bool {
     }
 }
 
-/// Detect all matches on one line, applying layers 1 and 2 and the placeholder filter.
+/// Detect all matches on one line: secrets (layers 1 and 2, with the placeholder filter) plus
+/// deep-link scheme declarations. Certificate *files* are detected at the file level, not here.
 pub fn detect_line(line: &str) -> Vec<Match> {
     let mut matches = Vec::new();
 
@@ -225,6 +227,7 @@ pub fn detect_line(line: &str) -> Vec<Match> {
             offset: pos,
             token: "-----BEGIN … PRIVATE KEY-----".to_string(),
             rule: "Private Key (PEM)".to_string(),
+            category: Category::Secret,
             confidence: Confidence::High,
         });
     }
@@ -241,6 +244,7 @@ pub fn detect_line(line: &str) -> Vec<Match> {
                 offset,
                 token: token.to_string(),
                 rule: rule.to_string(),
+                category: Category::Secret,
                 confidence: Confidence::High,
             });
             continue;
@@ -251,12 +255,101 @@ pub fn detect_line(line: &str) -> Vec<Match> {
                     offset,
                     token: token.to_string(),
                     rule: format!("High-entropy string near \"{kw}\""),
+                    category: Category::Secret,
                     confidence: Confidence::Medium,
                 });
             }
         }
     }
+
+    // Deep-link / custom URL scheme handlers (Android `android:scheme="…"`).
+    for (offset, scheme) in deep_link_schemes(line) {
+        matches.push(Match {
+            offset,
+            token: scheme,
+            rule: "Deep link scheme".to_string(),
+            category: Category::DeepLink,
+            confidence: Confidence::Low,
+        });
+    }
+
     matches
+}
+
+/// URL schemes that are standard/uninteresting as deep links.
+const STANDARD_SCHEMES: &[&str] = &[
+    "http",
+    "https",
+    "file",
+    "content",
+    "mailto",
+    "tel",
+    "sms",
+    "smsto",
+    "geo",
+    "market",
+    "package",
+    "android-app",
+    "intent",
+    "data",
+    "javascript",
+    "about",
+];
+
+/// Finds custom `android:scheme="…"` declarations on a line and returns `(offset, scheme)` for each
+/// non-standard one (these mark deep-link entry points). Resource refs like `@string/x` are kept.
+pub fn deep_link_schemes(line: &str) -> Vec<(usize, String)> {
+    const NEEDLE: &str = "android:scheme=\"";
+    let mut out = Vec::new();
+    let mut from = 0;
+    while let Some(rel) = line[from..].find(NEEDLE) {
+        let start = from + rel + NEEDLE.len();
+        let Some(end_rel) = line[start..].find('"') else {
+            break;
+        };
+        let scheme = &line[start..start + end_rel];
+        if !scheme.is_empty() && !STANDARD_SCHEMES.contains(&scheme.to_ascii_lowercase().as_str()) {
+            out.push((start, scheme.to_string()));
+        }
+        from = start + end_rel + 1;
+    }
+    out
+}
+
+/// Classify a file as certificate material by its name/extension. Returns the rule and confidence.
+///
+/// Keystores and `.key` files may carry a private key (Medium); plain certificate files and bundles
+/// are informational (Low).
+pub fn classify_cert_file(name: &str) -> Option<(&'static str, Confidence)> {
+    let lower = name.to_ascii_lowercase();
+    match ext_lower(&lower).as_deref() {
+        Some("p12" | "pfx" | "jks" | "bks" | "keystore" | "key") => {
+            return Some(("Keystore / key file", Confidence::Medium));
+        }
+        Some("cer" | "crt" | "der" | "pem" | "p7b" | "p7c" | "ca-bundle") => {
+            return Some(("Certificate file", Confidence::Low));
+        }
+        _ => {}
+    }
+    // Extensionless files that are clearly certificate material by name (e.g. `cacert_pem`,
+    // `trustedcas`, `debug_cert_piwik`).
+    if lower.contains("cacert")
+        || lower.contains("truststore")
+        || lower.contains("trustedcas")
+        || lower.contains("_cert")
+        || lower.contains("cert_")
+    {
+        return Some(("Certificate file", Confidence::Low));
+    }
+    None
+}
+
+/// True if the start of a text file holds a PEM certificate or public-key block. Catches cert files
+/// with no telling extension. (Private keys are handled per-line by [`detect_line`].)
+pub fn pem_cert_marker(head: &str) -> bool {
+    head.contains("-----BEGIN CERTIFICATE-----")
+        || head.contains("-----BEGIN PUBLIC KEY-----")
+        || head.contains("-----BEGIN RSA PUBLIC KEY-----")
 }
 
 /// Byte offset of a `-----BEGIN ... PRIVATE KEY-----` header on the line, if present.

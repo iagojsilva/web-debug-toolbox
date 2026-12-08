@@ -1,12 +1,15 @@
 //! Secret Scanner tool — walks a folder and reports suspected leaked credentials.
 //!
-//! The detection is layered, cheapest first (all of it in `scan.rs`, which is pure and tested):
-//!   1. **Known formats.** Provider key prefixes (AWS `AKIA…`, GitHub `ghp_…`, Stripe `sk_live_…`,
-//!      Slack `xox[bp]-…`, Google `AIza…`), PEM private-key headers and JWTs. High confidence.
-//!   2. **Entropy + keyword context.** Generic high-entropy tokens, but only when the line also
-//!      has a word like `secret`, `token`, `api_key`, `password` or `auth`. Medium confidence.
-//!   3. **Filters.** Skip `node_modules`, `.git`, build output, lockfiles, binaries and test
-//!      fixtures; ignore placeholders (`xxx`, `changeme`, `${ENV}`) and documented example keys.
+//! It reports three categories of finding (see `scan.rs`, which is pure and tested):
+//!   - **Secrets.** Known provider key formats (AWS `AKIA…`, GitHub `ghp_…`, Stripe `sk_live_…`,
+//!     Slack `xox[bp]-…`, Google `AIza…`), PEM private keys and JWTs (high confidence); plus generic
+//!     high-entropy tokens next to a keyword like `secret`/`token`/`api_key` (medium).
+//!   - **Certificate files.** Cert bundles and keystores by extension/name (`.pem`, `.cer`, `.bks`,
+//!     `.p12`, `cacert…`) or by a PEM certificate block in the content.
+//!   - **Deep links.** Custom `android:scheme="…"` handlers (attack-surface inventory).
+//!
+//! Filters drop noise: skip `node_modules`, `.git`, build output, lockfiles, generic binaries and
+//! test fixtures; ignore placeholders (`xxx`, `changeme`, `${ENV}`) and documented example keys.
 //!
 //! Scanning a large tree (a decompiled APK is tens of thousands of files) must not freeze the UI,
 //! so the command runs off the main thread via `spawn_blocking`, and inside it the per-file work is
@@ -21,9 +24,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
+use std::collections::HashSet;
+
 use crate::error::AppError;
 use crate::tools::android_apk::locate::{expand_home, home_dir};
-use models::{Finding, ScanResult};
+use models::{Category, Finding, ScanResult};
 
 /// How much of a file to sniff for a NUL byte before deciding it is binary.
 const BINARY_SNIFF: usize = 8192;
@@ -185,8 +190,11 @@ fn collect_files(root: &Path) -> (Vec<(PathBuf, String)>, bool) {
     (files, truncated)
 }
 
-/// Read one file and return its findings, or `None` if it was skipped (binary, oversized or
-/// unreadable).
+/// Read one file and return its findings, or `None` if it was skipped (oversized or unreadable).
+///
+/// A certificate/keystore file is reported by its name even when its bytes are binary; otherwise a
+/// binary file is skipped. Text files are scanned line by line for secrets and deep links, and
+/// sniffed for a PEM certificate block.
 fn scan_one_file(path: &Path, rel: &str) -> Option<Vec<Finding>> {
     if let Ok(meta) = path.metadata() {
         if meta.len() > MAX_FILE_SIZE {
@@ -194,21 +202,53 @@ fn scan_one_file(path: &Path, rel: &str) -> Option<Vec<Finding>> {
         }
     }
     let bytes = fs::read(path).ok()?;
+    let name = rel.rsplit('/').next().unwrap_or(rel);
+
+    let mut findings = Vec::new();
+
+    // Certificate / keystore by file name — works for binary keystores (.bks, .p12, …) too.
+    let cert_by_name = scan::classify_cert_file(name);
+    if let Some((rule, confidence)) = cert_by_name {
+        findings.push(cert_finding(rel, name, rule, confidence));
+    }
+
     let head = &bytes[..bytes.len().min(BINARY_SNIFF)];
     if scan::looks_binary(head) {
-        return None;
+        // Binary: can't scan contents. Count it as scanned only if its name already flagged it as
+        // certificate material (e.g. a .bks/.p12 keystore); otherwise treat it as skipped.
+        return if findings.is_empty() { None } else { Some(findings) };
     }
+
     let text = String::from_utf8_lossy(&bytes);
-    let mut findings = Vec::new();
+
+    // Certificate material by content (extensionless PEM files), unless the name already caught it.
+    if cert_by_name.is_none() {
+        let head_text: String = text.chars().take(BINARY_SNIFF).collect();
+        if scan::pem_cert_marker(&head_text) {
+            findings.push(cert_finding(rel, name, "Certificate file", models::Confidence::Low));
+        }
+    }
+
+    // Per-file de-duplication of deep-link schemes (a manifest repeats them across components).
+    let mut seen_schemes: HashSet<String> = HashSet::new();
     for (i, line) in text.lines().enumerate() {
         for m in scan::detect_line(line) {
+            if m.category == Category::DeepLink && !seen_schemes.insert(m.token.clone()) {
+                continue;
+            }
+            let (preview, length) = match m.category {
+                Category::Secret => (scan::mask(&m.token), m.token.chars().count() as u32),
+                Category::DeepLink => (m.token.clone(), 0),
+                Category::Certificate => (m.token.clone(), 0),
+            };
             findings.push(Finding {
+                category: m.category,
                 rule: m.rule,
                 file: rel.to_string(),
                 line: (i + 1) as u32,
                 column: char_column(line, m.offset),
-                preview: scan::mask(&m.token),
-                length: m.token.chars().count() as u32,
+                preview,
+                length,
                 confidence: m.confidence,
             });
             if findings.len() >= MAX_FINDINGS {
@@ -217,6 +257,20 @@ fn scan_one_file(path: &Path, rel: &str) -> Option<Vec<Finding>> {
         }
     }
     Some(findings)
+}
+
+/// A whole-file certificate finding (line 1), previewing the file name.
+fn cert_finding(rel: &str, name: &str, rule: &str, confidence: models::Confidence) -> Finding {
+    Finding {
+        category: Category::Certificate,
+        rule: rule.to_string(),
+        file: rel.to_string(),
+        line: 1,
+        column: 1,
+        preview: name.to_string(),
+        length: 0,
+        confidence,
+    }
 }
 
 /// Relative path from `root` to `p`, using forward slashes. Falls back to the full path.
