@@ -36,5 +36,14 @@ export const TOOLS: ToolDefinition[] = [
     loadComponent: () =>
       import('../tools/android-apk/android-apk.component').then((m) => m.AndroidApkComponent),
   },
+  {
+    id: 'secret-scanner',
+    name: 'Secret Scanner',
+    description: 'Scan a folder for leaked credentials: known key formats, plus high-entropy strings near secret-like keywords',
+    icon: 'pi pi-key',
+    keywords: ['secret', 'scan', 'credentials', 'api key', 'token', 'password', 'leak', 'entropy', 'aws', 'github', 'stripe'],
+    loadComponent: () =>
+      import('../tools/secret-scanner/secret-scanner.component').then((m) => m.SecretScannerComponent),
+  },
   // @tool-registry-end  (scaffold script inserts above this line)
 ];

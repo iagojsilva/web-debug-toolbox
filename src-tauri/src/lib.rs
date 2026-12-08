@@ -59,6 +59,7 @@ pub fn run() {
             tools::android_apk::android_install,
             tools::android_apk::android_open_vscode,
             tools::android_apk::android_reveal,
+            tools::secret_scanner::secret_scanner_scan,
             // @commands-end
         ])
         .run(tauri::generate_context!());
